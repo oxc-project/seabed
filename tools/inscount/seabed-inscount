@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -lt 2 || $1 != -- ]]; then
+    echo "Usage: seabed-inscount -- <executable> [args...]" >&2
+    exit 2
+fi
+shift
+
+root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+exec "$root/dynamorio/bin64/drrun" -root "$root/dynamorio" -no_follow_children \
+    -c "$root/libseabed_inscount.so" -- "$@"
