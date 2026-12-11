@@ -37,7 +37,8 @@ cmake --build "$temp/build" --parallel
 install -m 755 "$source_dir/seabed-inscount" "$bundle/seabed-inscount"
 install -m 644 "$temp/build/libseabed_inscount.so" "$bundle/libseabed_inscount.so"
 install -D -m 755 "$dr/bin64/drrun" "$bundle/dynamorio/bin64/drrun"
-install -D -m 644 "$dr/lib64/release/libdynamorio.so" "$bundle/dynamorio/lib64/release/libdynamorio.so"
+# Linux drrun starts this shared object with execve.
+install -D -m 755 "$dr/lib64/release/libdynamorio.so" "$bundle/dynamorio/lib64/release/libdynamorio.so"
 install -m 644 "$source_dir/../../LICENSE" "$bundle/LICENSE"
 install -m 644 "$source_dir/LICENSE-DynamoRIO-samples" "$bundle/LICENSE-DynamoRIO-samples"
 install -m 644 "$dr/License.txt" "$bundle/LICENSE-DynamoRIO"
