@@ -18,8 +18,10 @@ export const runs = sqliteTable(
     ancestors: text("ancestors", { mode: "json" }).$type<string[]>().notNull(),
     githubRunId: text("github_run_id").notNull(),
     githubRunAttempt: integer("github_run_attempt").notNull(),
-    /** Written by the report queue; pages compute full comparisons live. */
+    /** Written with each upload; pages compute full comparisons live. */
     summary: text("summary", { mode: "json" }).$type<Summary>(),
+    /** Set while Seabed waits for the uploading workflow run to finish before reporting. */
+    awaitingSince: integer("awaiting_since"),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },

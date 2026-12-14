@@ -62,7 +62,7 @@ describe("tokenPermissions", () => {
         pull_requests: "write",
         workflows: "write",
       }),
-    ).toEqual({ contents: "read", metadata: "read", pull_requests: "write" });
+    ).toEqual({ actions: "read", contents: "read", metadata: "read", pull_requests: "write" });
     expect(tokenPermissions({ pull_requests: "admin", statuses: "read" })).toEqual({
       pull_requests: "write",
       statuses: "read",
@@ -92,6 +92,8 @@ describe("GitHubApp", () => {
         });
       }
       if (url.includes("/commits?")) return Response.json([{ sha: "a" }, { sha: "b" }]);
+      if (url.includes("/git/commits/")) return Response.json({ parents: [{ sha: "base" }, { sha: "head" }] });
+      if (url.endsWith("/actions/runs/123")) return Response.json({ id: 123, status: "in_progress" });
       if (url.endsWith("/issues/5/comments")) return Response.json({ id: 1234 }, { status: 201 });
       if (url.includes("/statuses/")) return Response.json({}, { status: 201 });
       return new Response("not found", { status: 404 });
@@ -111,6 +113,8 @@ describe("GitHubApp", () => {
     });
     expect(await app.commitsFrom("oxc-project/oxc", "a".repeat(40), 100)).toEqual(["a", "b"]);
     expect(await app.createComment("oxc-project/oxc", 5, "hello")).toBe(1234);
+    expect(await app.workflowRunStatus("oxc-project/oxc", "123")).toBe("in_progress");
+    expect(await app.commitParents("oxc-project/oxc", "c".repeat(40))).toEqual(["base", "head"]);
     // Without statuses:write, the status is skipped rather than failing the report.
     expect(await app.setStatus("oxc-project/oxc", "a".repeat(40), status)).toBe(false);
 
@@ -122,12 +126,12 @@ describe("GitHubApp", () => {
     expect(accessToken.method).toBe("POST");
     expect(JSON.parse(accessToken.body!)).toEqual({
       repositories: ["oxc"],
-      permissions: { contents: "read", metadata: "read", pull_requests: "write" },
+      permissions: { actions: "read", contents: "read", metadata: "read", pull_requests: "write" },
     });
     expect(commits.authorization).toBe("token ghs_test");
     expect(comment).toMatchObject({ method: "POST", authorization: "token ghs_test", body: '{"body":"hello"}' });
     // The installation token is reused, and no status was posted.
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(6);
   });
 
   it("sets commit statuses when the app may", async () => {

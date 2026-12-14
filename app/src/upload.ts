@@ -21,14 +21,12 @@ export const uploadBodySchema = z.object({
   arch: z.enum(ARCHES),
   /** The pull request's head commit, from the event payload. */
   head_sha: shaSchema.optional(),
-  /** The pull request's base commit, or the previous tip for a push. */
+  /**
+   * The pull request's base commit, or the previous tip for a push. Seabed asks GitHub for the
+   * measured commit's first parent instead, and uses this only when it can't.
+   */
   base_sha: shaSchema.optional(),
   benchmarks: benchmarksSchema,
-  /**
-   * False when the upload is one shard of a run: Seabed stores it without reporting, and
-   * `POST /api/v1/publish` reports the run once every shard has uploaded. Defaults to true.
-   */
-  publish: z.boolean().optional(),
 });
 
 export type UploadBody = z.infer<typeof uploadBodySchema>;
@@ -40,6 +38,8 @@ export const devUploadBodySchema = uploadBodySchema.extend({
   ref: z.string().min(1),
   event: z.string().min(1).default("push"),
   ancestors: z.array(shaSchema).max(100).optional(),
+  /** The uploading workflow run. With it, Seabed waits for the run to finish before reporting. */
+  run_id: z.string().regex(/^\d+$/).optional(),
 });
 
 export type DevUploadBody = z.infer<typeof devUploadBodySchema>;

@@ -41,16 +41,15 @@ jobs:
 - Benchmark the default checkout. For a pull request, that's GitHub's merge commit, which is what
   Seabed compares with the base.
 - Jobs that measure different benchmarks for the same commit, such as one job per component, each
-  upload their own file. Seabed merges them into one run. Set `publish: false` in those jobs and
-  run the [publish action](../publish) after them, so Seabed comments once instead of once per job.
+  upload their own file. Seabed merges them into one run, and comments once the workflow run
+  finishes, with whatever its jobs uploaded.
 - The architecture comes from the runner (`amd64` or `arm64`). Seabed only compares runs on the same
   architecture.
 - GitHub doesn't give pull requests from forks an OIDC token, so the action skips them with a notice.
 - The step writes the comparison to the job summary and sets the `url` output to the full report.
 
-| Input     | Default                       | Description                                       |
-| --------- | ----------------------------- | ------------------------------------------------- |
-| `results` | required                      | Path to the JSON file.                            |
-| `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                      |
-| `arch`    | detected                      | `amd64` or `arm64`, to override the detection.    |
-| `publish` | `true`                        | `false` to leave reporting to the publish action. |
+| Input     | Default                       | Description                                    |
+| --------- | ----------------------------- | ---------------------------------------------- |
+| `results` | required                      | Path to the JSON file.                         |
+| `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                   |
+| `arch`    | detected                      | `amd64` or `arm64`, to override the detection. |

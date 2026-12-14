@@ -1,10 +1,10 @@
 import { measurements, prComments, runs } from "@schema";
-import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from "void/db";
+import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "void/db";
 import { compare, pickBaselines, type BaselineCandidate, type Comparison, type Summary } from "./compare";
 import { DEFAULT_BRANCH_REF, type Arch } from "./constants";
 
 export type Run = typeof runs.$inferSelect;
-export type NewRun = Omit<typeof runs.$inferInsert, "id" | "summary" | "createdAt" | "updatedAt">;
+export type NewRun = Omit<typeof runs.$inferInsert, "id" | "summary" | "awaitingSince" | "createdAt" | "updatedAt">;
 
 /** D1 accepts at most 100 bound parameters per statement; each measurement uses 3. */
 const MEASUREMENT_CHUNK = 30;
@@ -55,6 +55,29 @@ export async function upsertMeasurements(runId: number, benchmarks: Record<strin
 
 export async function saveSummary(runId: number, summary: Summary): Promise<void> {
   await db.update(runs).set({ summary }).where(eq(runs.id, runId));
+}
+
+/**
+ * Starts waiting for a run's workflow to finish. Returns false when a wait that started after
+ * `staleBefore` is already under way.
+ */
+export async function startAwaiting(runId: number, now: number, staleBefore: number): Promise<boolean> {
+  const updated = await db
+    .update(runs)
+    .set({ awaitingSince: now })
+    .where(and(eq(runs.id, runId), or(isNull(runs.awaitingSince), lt(runs.awaitingSince, staleBefore))))
+    .returning({ id: runs.id });
+  return updated.length > 0;
+}
+
+/** Ends the wait that started at `since`. Returns false when another consumer already ended it. */
+export async function finishAwaiting(runId: number, since: number): Promise<boolean> {
+  const updated = await db
+    .update(runs)
+    .set({ awaitingSince: null })
+    .where(and(eq(runs.id, runId), eq(runs.awaitingSince, since)))
+    .returning({ id: runs.id });
+  return updated.length > 0;
 }
 
 async function headMeasurements(runId: number): Promise<Map<string, number>> {

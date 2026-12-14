@@ -81,6 +81,7 @@ type Permissions = Record<string, PermissionLevel>;
  * because a shared app may hold much broader permissions.
  */
 const WANTED_PERMISSIONS: Permissions = {
+  actions: "read",
   contents: "read",
   metadata: "read",
   pull_requests: "write",
@@ -126,6 +127,22 @@ export class GitHubApp {
       `/repos/${repository}/commits?sha=${sha}&per_page=${count}`,
     );
     return commits.map((commit) => commit.sha);
+  }
+
+  /** The commit's parents, first parent first. */
+  async commitParents(repository: string, sha: string): Promise<string[]> {
+    const commit = await this.request<{ parents: { sha: string }[] }>(
+      repository,
+      "GET",
+      `/repos/${repository}/git/commits/${sha}`,
+    );
+    return commit.parents.map((parent) => parent.sha);
+  }
+
+  /** The status of a workflow run's latest attempt, such as "in_progress" or "completed". */
+  async workflowRunStatus(repository: string, runId: string): Promise<string> {
+    const run = await this.request<{ status: string }>(repository, "GET", `/repos/${repository}/actions/runs/${runId}`);
+    return run.status;
   }
 
   async createComment(repository: string, issue: number, body: string): Promise<number> {

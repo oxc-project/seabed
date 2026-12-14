@@ -1,17 +1,39 @@
 import { env } from "void/env";
 import { logger } from "void/log";
+import { queues } from "void/queues";
 import { GitHubApp, GitHubError, decideCommentAction, readAppConfig } from "./github";
 import { commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
 import {
   claimComment,
+  finishAwaiting,
   getRun,
   latestPullRuns,
   loadComparison,
+  pullRunsWithBase,
   saveSummary,
   setCommentId,
+  startAwaiting,
   takeOverComment,
   type Run,
 } from "./runs";
+
+export interface ReportMessage {
+  runId: number;
+  /** Check whether the run's workflow has finished, rather than report it. */
+  settle?: boolean;
+}
+
+/** Pull request runs older than this don't refresh when their baseline arrives. */
+const BASELINE_REFRESH_WINDOW_MS = 14 * 24 * 60 * 60_000;
+/** How often Seabed checks whether the workflow run behind an upload has finished. */
+const SETTLE_POLL_SECONDS = 30;
+/** GitHub cancels jobs after 6 hours, so a longer wait means Seabed missed the end. */
+export const MAX_WAIT_MS = 6 * 60 * 60_000;
+
+/** Whether a run is waiting for its workflow to finish before it reports. */
+export function isAwaiting(run: Pick<Run, "awaitingSince">, now: number): boolean {
+  return run.awaitingSince !== null && now - run.awaitingSince < MAX_WAIT_MS;
+}
 
 let app: GitHubApp | null | undefined;
 
@@ -43,12 +65,62 @@ export function runContext(run: Run, origin: string): RunContext {
 export type ReportOutcome = "done" | "retry";
 
 /**
+ * Reports a run once the workflow run that uploaded it finishes, so a workflow whose jobs each
+ * upload part of a run updates the pull request once. Uploads from outside a workflow, and
+ * deployments without a GitHub App to ask, report right away.
+ */
+export async function scheduleReports(run: Run, now: number): Promise<void> {
+  if (run.githubRunId === "0" || gitHubApp() === null) return enqueueReports(run, now);
+  if (await startAwaiting(run.id, now, now - MAX_WAIT_MS)) {
+    await queues.report.send({ runId: run.id, settle: true }, { delaySeconds: SETTLE_POLL_SECONDS });
+  }
+}
+
+/** Keeps waiting while the run's workflow is running, then reports the run once. */
+export async function settleRun(runId: number, now = Date.now()): Promise<void> {
+  const run = await getRun(runId);
+  if (run === undefined || run.awaitingSince === null) return;
+  if (isAwaiting(run, now) && !(await workflowFinished(run))) {
+    await queues.report.send({ runId, settle: true }, { delaySeconds: SETTLE_POLL_SECONDS });
+    return;
+  }
+  if (await finishAwaiting(run.id, run.awaitingSince)) await enqueueReports(run, now);
+}
+
+async function workflowFinished(run: Run): Promise<boolean> {
+  const github = gitHubApp();
+  if (github === null) return true;
+  try {
+    return (await github.workflowRunStatus(run.repository, run.githubRunId)) === "completed";
+  } catch (error) {
+    // Without access to the workflow run, report now rather than after the longest wait.
+    if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) {
+      logger.warn("seabed.settle.unknown", { repository: run.repository, status: error.status });
+      return true;
+    }
+    logger.warn("seabed.settle.failed", { repository: run.repository, error: String(error) });
+    return false;
+  }
+}
+
+/** Reports the run and, for a base-branch commit, the pull requests waiting on it as a baseline. */
+async function enqueueReports(run: Run, now: number): Promise<void> {
+  const runIds = [run.id];
+  if (run.prNumber === null) {
+    const waiting = await pullRunsWithBase(run.repository, run.sha, run.arch, now - BASELINE_REFRESH_WINDOW_MS);
+    runIds.push(...waiting.map((pullRun) => pullRun.id));
+  }
+  await Promise.all(runIds.map((runId) => queues.report.send({ runId })));
+}
+
+/**
  * Refreshes a run's cached summary and, for pull requests, the sticky comment and commit status.
  * Returns "retry" while another consumer is creating the pull request's comment.
  */
 export async function reportRun(runId: number, now = Date.now()): Promise<ReportOutcome> {
   const run = await getRun(runId);
-  if (run === undefined) return "done";
+  // A run waiting for its workflow reports when the workflow finishes.
+  if (run === undefined || isAwaiting(run, now)) return "done";
   const comparison = await loadComparison(run);
   await saveSummary(run.id, comparison.summary);
 
@@ -57,14 +129,17 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
   const origin = env.SEABED_PUBLIC_URL;
 
   const latest = await latestPullRuns(run.repository, run.prNumber);
-  const reports: ArchReport[] = await Promise.all(
-    latest.map(async (pullRun) => ({
-      run: runContext(pullRun, origin),
-      comparison: pullRun.id === run.id ? comparison : await loadComparison(pullRun),
-    })),
-  );
-  const body = renderPullComment(run.prNumber, reports);
-  if ((await publishComment(github, run.repository, run.prNumber, body, now)) === "retry") return "retry";
+  // A newer run, or another architecture, that's still waiting comments when its workflow finishes.
+  if (!latest.some((pullRun) => pullRun.id !== run.id && isAwaiting(pullRun, now))) {
+    const reports: ArchReport[] = await Promise.all(
+      latest.map(async (pullRun) => ({
+        run: runContext(pullRun, origin),
+        comparison: pullRun.id === run.id ? comparison : await loadComparison(pullRun),
+      })),
+    );
+    const body = renderPullComment(run.prNumber, reports);
+    if ((await publishComment(github, run.repository, run.prNumber, body, now)) === "retry") return "retry";
+  }
 
   // A newer push to the pull request supersedes this run; its own message sets the status.
   const isLatest = latest.some((pullRun) => pullRun.id === run.id);

@@ -10,20 +10,24 @@ compares each pull request with its base, and reports the result on the pull req
 1. A workflow uploads a run: the counts for one commit on one architecture. The upload carries a
    GitHub Actions OIDC token. Seabed verifies it and takes the repository, commit, and ref only
    from its signed claims. `SEABED_ALLOWED_OWNERS` lists the owners that may upload.
-2. Seabed stores up to 100 commits of the base branch's history with the run, starting at the pull
-   request's base commit (or the previous tip, for a push).
+2. Seabed stores up to 100 commits of the base branch's history with the run, starting at the
+   measured commit's first parent. For a pull request, that's the base-branch commit GitHub merged
+   it into, which can be newer than the event's base commit.
 3. Each benchmark's baseline is its count at the nearest of those commits that has one. Commits
    that skipped benchmarks, and jobs that measured only some benchmarks, don't break the comparison.
 4. A change beyond 1% (`THRESHOLD` in `src/compare.ts`) counts as a regression or improvement.
    Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
    listed as not measured.
-5. A queue consumer (`queues/report.ts`) refreshes the run's summary, then updates one comment on
-   the pull request and sets a `seabed/<arch>` status on its head commit. When a baseline arrives
-   after a pull request's run, the pull request's report refreshes too.
+5. Each upload refreshes the run's summary right away. The report waits until the workflow run that
+   uploaded it finishes: a queue consumer (`queues/report.ts`) checks the run's status every 30
+   seconds. Then it updates one comment on the pull request and sets a `seabed/<arch>` status on
+   its head commit. When a baseline arrives after a pull request's run, the pull request's report
+   refreshes too.
 
-Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Each
-upload reports the run again, unless it sets `publish: false`; then the run is reported once, when
-a final job calls `POST /api/v1/publish`.
+Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Because
+the report waits for the workflow run, a workflow whose jobs each upload part of a run updates the
+pull request once, with whatever those jobs uploaded. If Seabed can't read the workflow run, or it
+runs past GitHub's 6-hour job limit, Seabed reports without waiting.
 
 ## Develop
 
@@ -35,7 +39,8 @@ pnpm dev
 ```
 
 `vp dev` applies migrations to a local D1 database. Without GitHub App credentials, Seabed skips
-pull request reporting and uses only the base commit as the baseline.
+pull request reporting, doesn't wait for workflow runs, and uses only the base commit as the
+baseline.
 
 In development, `POST /api/v1/dev-uploads` accepts the claims that an OIDC token would carry,
 plus the base-branch history:
@@ -52,7 +57,10 @@ curl -X POST http://localhost:5173/api/v1/dev-uploads -H 'Content-Type: applicat
 ```
 
 Upload a pull request run with `"ref": "refs/pull/1/merge"`, a `base_sha`, and `"ancestors"`
-listing base-branch commits newest first. The route is excluded from production builds.
+listing base-branch commits newest first. Add a `"run_id"` to wait for that workflow run before
+reporting, as uploads from GitHub Actions do; `GITHUB_API_URL` can point at a local stand-in that
+answers `GET /repos/<owner>/<repo>/actions/runs/<run_id>`. The route is excluded from production
+builds.
 
 ```sh
 pnpm test       # unit tests
@@ -73,17 +81,12 @@ issued with audience `seabed`:
   "arch": "amd64",
   "head_sha": "<pull request head, optional>",
   "base_sha": "<pull request base or previous tip, optional>",
-  "benchmarks": { "parser[checker.ts]": 123456789 },
-  "publish": true
+  "benchmarks": { "parser[checker.ts]": 123456789 }
 }
 ```
 
-It responds with `url`, `summary`, and `markdown`. With `"publish": false`, Seabed stores the counts
-without commenting or setting statuses.
-
-`POST /api/v1/publish`, with the same token, reports every run uploaded for the token's commit and
-responds with `runs`, each with its `arch` and `url`. It responds with 404 when nothing was uploaded
-for the commit.
+Seabed takes the base from the measured commit's first parent and uses `base_sha` only when it
+can't ask GitHub. It responds with `url`, `summary`, and `markdown`.
 `GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64`
 returns a run's full comparison as JSON.
 

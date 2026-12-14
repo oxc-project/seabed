@@ -1,0 +1,1 @@
+ALTER TABLE `runs` ADD `awaiting_since` integer;

@@ -41,15 +41,12 @@ How it counts:
 - The action uses `seabed-inscount` from the path when it's there. Otherwise it installs v0.2.0 and
   checks the archive's SHA-256.
 - Pull requests from forks are skipped with a notice, before anything is counted.
-- When several jobs count benchmarks for the same commit, set `publish: false` in each and run the
-  [publish action](../publish) after them, so Seabed comments once.
 
 | Input        | Default                       | Description                                                          |
 | ------------ | ----------------------------- | -------------------------------------------------------------------- |
 | `benchmarks` | required                      | Criterion bench executables, one per line.                           |
 | `url`        | `https://oxc-seabed.void.app` | The Seabed app to upload to.                                         |
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
-| `publish`    | `true`                        | `false` to leave reporting to the publish action.                    |
 
 The `url` output links to the full report.
 
