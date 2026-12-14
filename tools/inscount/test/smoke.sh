@@ -3,6 +3,8 @@ set -euo pipefail
 
 archive=$(realpath -- "${1:?pass the archive to test}")
 test_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# When set, the baseline counts are written here for the Seabed upload action.
+results=${SEABED_RESULTS:+$(realpath -m -- "$SEABED_RESULTS")}
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 mkdir -- "$temp/relocated bundle" "$temp/workload"
@@ -28,8 +30,10 @@ measure() {
     printf '%s\n' "$count"
 }
 
+benchmarks=()
 for workers in 0 4; do
     baseline=$(measure "$workers" 200000)
+    benchmarks+=("\"fixture/workers=$workers\":$baseline")
     repeat=$(measure "$workers" 200000)
     candidate=$(measure "$workers" 200010)
     active_threads=$((workers == 0 ? 1 : workers))
@@ -49,4 +53,8 @@ if [[ $status != 42 ]]; then
     cat stderr.log >&2
     printf 'expected exit status 42, got %s\n' "$status" >&2
     exit 1
+fi
+
+if [[ -n $results ]]; then
+    (IFS=,; printf '{"benchmarks":{%s}}\n' "${benchmarks[*]}") > "$results"
 fi

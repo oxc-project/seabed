@@ -1,0 +1,217 @@
+import { measurements, prComments, runs } from "@schema";
+import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, max, sql } from "void/db";
+import { compare, pickBaselines, type BaselineCandidate, type Comparison, type Summary } from "./compare";
+import { DEFAULT_BRANCH_REF, type Arch } from "./constants";
+
+export type Run = typeof runs.$inferSelect;
+export type NewRun = Omit<typeof runs.$inferInsert, "id" | "summary" | "createdAt" | "updatedAt">;
+
+/** D1 accepts at most 100 bound parameters per statement; each measurement uses 3. */
+const MEASUREMENT_CHUNK = 30;
+
+export async function findRun(repository: string, sha: string, arch: Arch): Promise<Run | undefined> {
+  const [run] = await db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.repository, repository), eq(runs.sha, sha), eq(runs.arch, arch)));
+  return run;
+}
+
+export async function getRun(id: number): Promise<Run | undefined> {
+  const [run] = await db.select().from(runs).where(eq(runs.id, id));
+  return run;
+}
+
+export async function upsertRun(values: NewRun, now: number): Promise<Run> {
+  const { repository: _repository, sha: _sha, arch: _arch, ...mutable } = values;
+  const [run] = await db
+    .insert(runs)
+    .values({ ...values, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [runs.repository, runs.sha, runs.arch],
+      set: { ...mutable, updatedAt: now },
+    })
+    .returning();
+  return run;
+}
+
+export async function upsertMeasurements(runId: number, benchmarks: Record<string, number>): Promise<void> {
+  const rows = Object.entries(benchmarks).map(([benchmark, instructions]) => ({ runId, benchmark, instructions }));
+  const statements = [];
+  for (let start = 0; start < rows.length; start += MEASUREMENT_CHUNK) {
+    statements.push(
+      db
+        .insert(measurements)
+        .values(rows.slice(start, start + MEASUREMENT_CHUNK))
+        .onConflictDoUpdate({
+          target: [measurements.runId, measurements.benchmark],
+          set: { instructions: sql`excluded.instructions` },
+        }),
+    );
+  }
+  const [first, ...rest] = statements;
+  if (first !== undefined) await db.batch([first, ...rest]);
+}
+
+export async function saveSummary(runId: number, summary: Summary): Promise<void> {
+  await db.update(runs).set({ summary }).where(eq(runs.id, runId));
+}
+
+async function headMeasurements(runId: number): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ benchmark: measurements.benchmark, instructions: measurements.instructions })
+    .from(measurements)
+    .where(eq(measurements.runId, runId));
+  return new Map(rows.map((row) => [row.benchmark, row.instructions]));
+}
+
+/** The nearest ancestor's measurement for each benchmark, found in one query. */
+async function baselineCandidates(run: Run): Promise<BaselineCandidate[]> {
+  if (run.ancestors.length === 0) return [];
+  // One JSON parameter instead of an IN list keeps the query under D1's parameter limit.
+  return db.all<BaselineCandidate>(sql`
+    WITH candidates AS (
+      SELECT
+        m.benchmark AS benchmark,
+        m.instructions AS instructions,
+        r.sha AS sha,
+        CAST(a.key AS INTEGER) AS depth,
+        ROW_NUMBER() OVER (PARTITION BY m.benchmark ORDER BY a.key) AS position
+      FROM json_each(${JSON.stringify(run.ancestors)}) AS a
+      JOIN runs AS r
+        ON r.sha = a.value AND r.repository = ${run.repository} AND r.arch = ${run.arch} AND r.id <> ${run.id}
+      JOIN measurements AS m ON m.run_id = r.id
+    )
+    SELECT benchmark, instructions, sha, depth FROM candidates WHERE position = 1
+  `);
+}
+
+export async function loadComparison(run: Run): Promise<Comparison> {
+  const [head, candidates] = await Promise.all([headMeasurements(run.id), baselineCandidates(run)]);
+  return compare(head, pickBaselines(candidates));
+}
+
+/** Each architecture's most recent run for a pull request. */
+export async function latestPullRuns(repository: string, prNumber: number): Promise<Run[]> {
+  const latest = db
+    .select({ id: max(runs.id) })
+    .from(runs)
+    .where(and(eq(runs.repository, repository), eq(runs.prNumber, prNumber)))
+    .groupBy(runs.arch);
+  return db.select().from(runs).where(inArray(runs.id, latest)).orderBy(runs.arch);
+}
+
+/** Pull request runs whose base commit just got its own results, so their reports can refresh. */
+export async function pullRunsWithBase(repository: string, baseSha: string, arch: Arch, since: number): Promise<Run[]> {
+  const latest = db
+    .select({ id: max(runs.id) })
+    .from(runs)
+    .where(and(eq(runs.repository, repository), isNotNull(runs.prNumber), gte(runs.updatedAt, since)))
+    .groupBy(runs.prNumber, runs.arch);
+  return db
+    .select()
+    .from(runs)
+    .where(and(inArray(runs.id, latest), eq(runs.baseSha, baseSha), eq(runs.arch, arch)));
+}
+
+export async function listRepositories() {
+  return db
+    .select({ repository: runs.repository, lastUpload: max(runs.updatedAt), runs: count() })
+    .from(runs)
+    .groupBy(runs.repository)
+    .orderBy(desc(max(runs.updatedAt)));
+}
+
+export async function recentMainRuns(repository: string, limit: number): Promise<Run[]> {
+  return db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.repository, repository), eq(runs.event, "push"), eq(runs.ref, DEFAULT_BRANCH_REF)))
+    .orderBy(desc(runs.createdAt))
+    .limit(limit);
+}
+
+/** The latest run for each pull request and architecture, newest first. */
+export async function recentPullRuns(repository: string, limit: number): Promise<Run[]> {
+  const latest = db
+    .select({ id: max(runs.id) })
+    .from(runs)
+    .where(and(eq(runs.repository, repository), isNotNull(runs.prNumber)))
+    .groupBy(runs.prNumber, runs.arch);
+  return db.select().from(runs).where(inArray(runs.id, latest)).orderBy(desc(runs.updatedAt)).limit(limit);
+}
+
+export async function runsForCommit(repository: string, sha: string): Promise<Run[]> {
+  return db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.repository, repository), eq(runs.sha, sha)))
+    .orderBy(runs.arch);
+}
+
+export async function benchmarkHistory(repository: string, arch: Arch, benchmark: string, limit: number) {
+  const rows = await db
+    .select({ sha: runs.sha, createdAt: runs.createdAt, instructions: measurements.instructions })
+    .from(measurements)
+    .innerJoin(runs, eq(measurements.runId, runs.id))
+    .where(
+      and(
+        eq(measurements.benchmark, benchmark),
+        eq(runs.repository, repository),
+        eq(runs.arch, arch),
+        eq(runs.event, "push"),
+        eq(runs.ref, DEFAULT_BRANCH_REF),
+      ),
+    )
+    .orderBy(desc(runs.createdAt))
+    .limit(limit);
+  return rows.reverse();
+}
+
+export interface CommentClaim {
+  row: { commentId: number | null; claimedAt: number };
+  inserted: boolean;
+}
+
+export async function claimComment(repository: string, prNumber: number, now: number): Promise<CommentClaim> {
+  const inserted = await db
+    .insert(prComments)
+    .values({ repository, prNumber, commentId: null, claimedAt: now })
+    .onConflictDoNothing()
+    .returning();
+  if (inserted.length > 0) return { row: inserted[0], inserted: true };
+  const [row] = await db
+    .select()
+    .from(prComments)
+    .where(and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber)));
+  return { row, inserted: false };
+}
+
+/** Takes over a stale claim; fails if another consumer took it first. */
+export async function takeOverComment(
+  repository: string,
+  prNumber: number,
+  staleClaimedAt: number,
+  now: number,
+): Promise<boolean> {
+  const updated = await db
+    .update(prComments)
+    .set({ claimedAt: now })
+    .where(
+      and(
+        eq(prComments.repository, repository),
+        eq(prComments.prNumber, prNumber),
+        isNull(prComments.commentId),
+        eq(prComments.claimedAt, staleClaimedAt),
+      ),
+    )
+    .returning();
+  return updated.length > 0;
+}
+
+export async function setCommentId(repository: string, prNumber: number, commentId: number): Promise<void> {
+  await db
+    .update(prComments)
+    .set({ commentId })
+    .where(and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber)));
+}

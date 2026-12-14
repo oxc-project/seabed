@@ -1,0 +1,61 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderPullComment > renders a section for each architecture 1`] = `
+"<!-- seabed-report -->
+## Seabed instruction counts
+
+**Merging #123 will regress 1 benchmark.**
+
+### amd64
+
+Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333) and 1 older commit for some benchmarks.<br>
+Geometric mean: +4.88% across 2 benchmarks.
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser[checker.ts]\` | 1,000,000 | 1,100,000 | **+10.00%** |
+
+<details><summary>1 new</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`added\` |  | 7 |  |
+
+</details>
+
+<details><summary>1 not measured in this run</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`gone\` | 9 |  |  |
+
+</details>
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`a\\|b\` | 500 | 500 | ±0.00% |
+
+</details>
+
+[View the full report](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64)
+
+### arm64
+
+Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Geometric mean: -1.00% across 1 benchmark.
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser[checker.ts]\` | 1,000,000 | 990,000 | -1.00% |
+
+</details>
+
+[View the full report](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=arm64)
+"
+`;

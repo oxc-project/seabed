@@ -53,6 +53,9 @@ GitHub-hosted Ubuntu 24.04 runners.
     echo "Instructions: $count" >> "$GITHUB_STEP_SUMMARY"
 ```
 
+To compare counts across commits and report them on pull requests, upload them with the
+[Seabed upload action](../../actions/upload).
+
 ## Build on Linux
 
 From this directory, use a C compiler, CMake, curl, and GNU coreutils.

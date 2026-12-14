@@ -1,0 +1,54 @@
+# Seabed upload action
+
+Upload instruction counts from [`seabed-inscount`](../../tools/inscount) to Seabed. Seabed compares
+each pull request with its base on `main`, comments on the pull request, and sets a
+`seabed/<arch>` commit status. Pushes to `main` become the baselines.
+
+Write the counts to a JSON file. Use the same benchmark names on every commit.
+
+```json
+{ "benchmarks": { "parser[checker.ts]": 123456789, "linter[checker.ts]": 98765432 } }
+```
+
+```yaml
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # Authenticates the upload.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Build the benchmarks and install seabed-inscount as its README shows.
+      - name: Count instructions
+        shell: bash
+        run: |
+          count() {
+            seabed-inscount -- "$@" 2> count.log || { cat count.log >&2; return 1; }
+            sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' count.log
+          }
+          jq -n \
+            --argjson parser "$(count ./target/release/parser checker.ts)" \
+            --argjson linter "$(count ./target/release/linter checker.ts)" \
+            '{benchmarks: {"parser[checker.ts]": $parser, "linter[checker.ts]": $linter}}' > results.json
+      - uses: oxc-project/seabed/actions/upload@<commit-sha>
+        with:
+          results: results.json
+```
+
+- Benchmark the default checkout. For a pull request, that's GitHub's merge commit, which is what
+  Seabed compares with the base.
+- Jobs that measure different benchmarks for the same commit, such as one job per component, each
+  upload their own file. Seabed merges them into one run.
+- The architecture comes from the runner (`amd64` or `arm64`). Seabed only compares runs on the same
+  architecture.
+- GitHub doesn't give pull requests from forks an OIDC token, so the action skips them with a notice.
+- The step writes the comparison to the job summary and sets the `url` output to the full report.
+
+| Input     | Default                       | Description                                    |
+| --------- | ----------------------------- | ---------------------------------------------- |
+| `results` | required                      | Path to the JSON file.                         |
+| `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                   |
+| `arch`    | detected                      | `amd64` or `arm64`, to override the detection. |

@@ -1,0 +1,82 @@
+name: app
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/app.yml
+      - app/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/app.yml
+      - app/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+        with:
+          working-directory: app
+          node-version-file: app/.node-version
+          cache: true
+      - run: vp run void prepare
+      - run: vp run lint
+      - run: vp fmt --check
+      - run: vp run typecheck
+      - run: vp run test
+      - run: vp run build
+      # A schema change without a committed migration shows up as a new file.
+      - run: vp run void db generate
+      - name: Check for uncommitted changes
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  deploy:
+    name: Deploy to Void
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Exchanged for a Void deploy credential.
+    concurrency:
+      group: app-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+        with:
+          working-directory: app
+          node-version-file: app/.node-version
+          cache: true
+      - name: Deploy
+        env:
+          VOID_PROJECT: oxc-seabed
+          VOID_API_URL: https://api.void.cloud
+        run: |
+          vp run void connect "$VOID_API_URL" --no-login
+          vp run void deploy

@@ -1,0 +1,34 @@
+{
+  "name": "seabed-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "test": "vp test run",
+    "lint": "vp lint --deny-warnings",
+    "fmt": "vp fmt",
+    "typecheck": "tsc --noEmit",
+    "void": "void",
+    "postinstall": "void prepare"
+  },
+  "dependencies": {
+    "hono": "^4.11.9",
+    "jose": "6.3.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@void/react": "1.14.0",
+    "oxc-transform-react": ">=0.152.0 <0.157.0",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+    "vite-plus": "1.9.0",
+    "void": "1.14.0"
+  },
+  "packageManager": "pnpm@11.28.8"
+}

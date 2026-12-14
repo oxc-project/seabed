@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vite-plus/test";
+import { uploadBodySchema } from "./upload";
+
+const SHA = "d".repeat(40);
+
+describe("uploadBodySchema", () => {
+  it("accepts a valid upload", () => {
+    const body = { arch: "amd64", head_sha: SHA, base_sha: SHA, benchmarks: { "parser[checker.ts]": 123_456_789 } };
+    expect(uploadBodySchema.parse(body)).toEqual(body);
+  });
+
+  it.each([
+    ["an unknown architecture", { arch: "riscv64", benchmarks: { a: 1 } }],
+    ["no benchmarks", { arch: "amd64", benchmarks: {} }],
+    ["a zero count", { arch: "amd64", benchmarks: { a: 0 } }],
+    ["a fractional count", { arch: "amd64", benchmarks: { a: 1.5 } }],
+    ["an unsafe integer", { arch: "amd64", benchmarks: { a: 2 ** 53 } }],
+    ["a count sent as a string", { arch: "amd64", benchmarks: { a: "1" } }],
+    ["an empty name", { arch: "amd64", benchmarks: { "": 1 } }],
+    ["a name over 200 characters", { arch: "amd64", benchmarks: { ["x".repeat(201)]: 1 } }],
+    ["an abbreviated SHA", { arch: "amd64", base_sha: "abc1234", benchmarks: { a: 1 } }],
+  ])("rejects %s", (_label, body) => {
+    expect(uploadBodySchema.safeParse(body).success).toBe(false);
+  });
+
+  it("caps the number of benchmarks", () => {
+    const benchmarks = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => [`b${index}`, 1]));
+    expect(uploadBodySchema.safeParse({ arch: "arm64", benchmarks }).success).toBe(false);
+  });
+});

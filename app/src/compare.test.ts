@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vite-plus/test";
+import { THRESHOLD, classify, compare, pickBaselines, type Baseline } from "./compare";
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+
+function baselines(entries: Record<string, number>, sha = SHA_A, depth = 0): Map<string, Baseline> {
+  return new Map(Object.entries(entries).map(([name, instructions]) => [name, { instructions, sha, depth }]));
+}
+
+describe("classify", () => {
+  it("treats changes within the threshold as unchanged", () => {
+    expect(classify(THRESHOLD)).toBe("unchanged");
+    expect(classify(-THRESHOLD)).toBe("unchanged");
+    expect(classify(0)).toBe("unchanged");
+  });
+
+  it("flags changes beyond the threshold", () => {
+    expect(classify(THRESHOLD + 1e-9)).toBe("regressed");
+    expect(classify(-THRESHOLD - 1e-9)).toBe("improved");
+  });
+});
+
+describe("pickBaselines", () => {
+  it("keeps the nearest ancestor for each benchmark", () => {
+    const picked = pickBaselines([
+      { benchmark: "parser", instructions: 100, sha: SHA_B, depth: 3 },
+      { benchmark: "parser", instructions: 110, sha: SHA_A, depth: 1 },
+      { benchmark: "linter", instructions: 50, sha: SHA_B, depth: 3 },
+    ]);
+    expect(picked.get("parser")).toEqual({ instructions: 110, sha: SHA_A, depth: 1 });
+    expect(picked.get("linter")).toEqual({ instructions: 50, sha: SHA_B, depth: 3 });
+  });
+});
+
+describe("compare", () => {
+  it("classifies each benchmark and orders the most important first", () => {
+    const head = new Map([
+      ["same", 1000],
+      ["slower", 1100],
+      ["faster", 900],
+      ["tiny", 1005],
+      ["added", 42],
+    ]);
+    const { rows, summary } = compare(head, baselines({ same: 1000, slower: 1000, faster: 1000, tiny: 1000, gone: 7 }));
+
+    expect(rows.map((row) => [row.benchmark, row.status])).toEqual([
+      ["slower", "regressed"],
+      ["faster", "improved"],
+      ["added", "new"],
+      ["gone", "not-measured"],
+      ["tiny", "unchanged"],
+      ["same", "unchanged"],
+    ]);
+    expect(rows[0].change).toBeCloseTo(0.1);
+    expect(summary).toMatchObject({
+      regressed: 1,
+      improved: 1,
+      unchanged: 2,
+      new: 1,
+      notMeasured: 1,
+      baselineFound: true,
+    });
+  });
+
+  it("computes the geometric mean over benchmarks measured in both", () => {
+    const { summary } = compare(
+      new Map([
+        ["a", 200],
+        ["b", 50],
+        ["new", 1],
+      ]),
+      baselines({ a: 100, b: 100, gone: 1 }),
+    );
+    // sqrt(2 * 0.5) - 1
+    expect(summary.geomeanChange).toBeCloseTo(0);
+  });
+
+  it("reports when no baseline exists", () => {
+    const { rows, summary } = compare(new Map([["parser", 1]]), new Map());
+    expect(rows[0].status).toBe("new");
+    expect(summary.baselineFound).toBe(false);
+    expect(summary.geomeanChange).toBeNull();
+  });
+});

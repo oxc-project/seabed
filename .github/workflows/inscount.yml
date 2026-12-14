@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/inscount.yml
+      - actions/upload/**
       - tools/inscount/**
       - LICENSE
   push:
@@ -11,6 +12,7 @@ on:
     tags: ['inscount-v*']
     paths:
       - .github/workflows/inscount.yml
+      - actions/upload/**
       - tools/inscount/**
       - LICENSE
   workflow_dispatch:
@@ -26,6 +28,9 @@ jobs:
     name: Build and verify Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # Authenticates the upload to Seabed.
     strategy:
       fail-fast: false
       matrix:
@@ -43,11 +48,21 @@ jobs:
           persist-credentials: false
       - name: Package and test
         shell: bash
+        env:
+          SEABED_RESULTS: ${{ runner.temp }}/seabed-results.json
         run: |
           archive="$RUNNER_TEMP/seabed-inscount-${INSCOUNT_TAG#inscount-}-linux-$INSCOUNT_ARCH.tar.gz"
           bash tools/inscount/package.sh "$archive"
           bash tools/inscount/test/smoke.sh "$archive"
           du -h "$archive"
+      # Uploads the smoke test's fixture counts. Set the SEABED_URL repository variable to enable it.
+      - name: Upload to Seabed
+        if: vars.SEABED_URL != '' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        uses: ./actions/upload
+        with:
+          results: ${{ runner.temp }}/seabed-results.json
+          url: ${{ vars.SEABED_URL }}
+          arch: ${{ matrix.arch }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: startsWith(github.ref, 'refs/tags/inscount-v')
         with:

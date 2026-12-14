@@ -1,0 +1,29 @@
+name: Seabed upload
+description: Upload instruction counts measured with seabed-inscount to Seabed and compare them with the base branch.
+
+inputs:
+  results:
+    description: 'Path to a JSON file shaped like {"benchmarks": {"<name>": <instructions>}}.'
+    required: true
+  url:
+    description: The Seabed app to upload to.
+    default: https://oxc-seabed.void.app
+  arch:
+    description: amd64 or arm64. Detected from the runner when empty.
+    default: ""
+
+outputs:
+  url:
+    description: The report for this upload.
+    value: ${{ steps.upload.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - id: upload
+      shell: bash
+      env:
+        SEABED_RESULTS: ${{ inputs.results }}
+        SEABED_URL: ${{ inputs.url }}
+        SEABED_ARCH: ${{ inputs.arch }}
+      run: bash "$GITHUB_ACTION_PATH/upload.sh"

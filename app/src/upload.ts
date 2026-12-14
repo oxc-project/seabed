@@ -1,0 +1,40 @@
+import { z } from "zod";
+import { ARCHES, MAX_BENCHMARK_NAME_LENGTH, MAX_BENCHMARKS_PER_UPLOAD } from "./constants";
+
+export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, "Expected a full 40-character commit SHA");
+
+const instructionsSchema = z
+  .number()
+  .int()
+  .positive()
+  .refine(Number.isSafeInteger, "Instruction counts must be safe integers");
+
+export const benchmarksSchema = z
+  .record(z.string().min(1).max(MAX_BENCHMARK_NAME_LENGTH), instructionsSchema)
+  .refine((benchmarks) => Object.keys(benchmarks).length > 0, "Upload at least one benchmark")
+  .refine(
+    (benchmarks) => Object.keys(benchmarks).length <= MAX_BENCHMARKS_PER_UPLOAD,
+    `Upload at most ${MAX_BENCHMARKS_PER_UPLOAD} benchmarks at once`,
+  );
+
+export const uploadBodySchema = z.object({
+  arch: z.enum(ARCHES),
+  /** The pull request's head commit, from the event payload. */
+  head_sha: shaSchema.optional(),
+  /** The pull request's base commit, or the previous tip for a push. */
+  base_sha: shaSchema.optional(),
+  benchmarks: benchmarksSchema,
+});
+
+export type UploadBody = z.infer<typeof uploadBodySchema>;
+
+/** Development uploads also supply the claims and ancestry GitHub would provide. */
+export const devUploadBodySchema = uploadBodySchema.extend({
+  repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  sha: shaSchema,
+  ref: z.string().min(1),
+  event: z.string().min(1).default("push"),
+  ancestors: z.array(shaSchema).max(100).optional(),
+});
+
+export type DevUploadBody = z.infer<typeof devUploadBodySchema>;
