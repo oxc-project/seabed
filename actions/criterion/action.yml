@@ -1,0 +1,29 @@
+name: Seabed criterion
+description: Count the instructions each criterion benchmark executes with seabed-inscount and upload them to Seabed.
+
+inputs:
+  benchmarks:
+    description: Criterion bench executables, one per line. They run from the working directory.
+    required: true
+  url:
+    description: The Seabed app to upload to.
+    default: https://oxc-seabed.void.app
+  repeat:
+    description: Count each benchmark this many times and fail if the counts differ.
+    default: "1"
+
+outputs:
+  url:
+    description: The report for this upload.
+    value: ${{ steps.count.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - id: count
+      shell: bash
+      env:
+        SEABED_BENCHMARKS: ${{ inputs.benchmarks }}
+        SEABED_URL: ${{ inputs.url }}
+        SEABED_REPEAT: ${{ inputs.repeat }}
+      run: bash "$GITHUB_ACTION_PATH/count.sh"
