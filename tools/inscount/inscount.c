@@ -2,6 +2,9 @@
  * See LICENSE-DynamoRIO-samples for their copyright and redistribution terms.
  */
 
+#include <errno.h>
+#include <sys/syscall.h>
+
 #include "dr_api.h"
 #include "drmgr.h"
 #include "drreg.h"
@@ -13,12 +16,63 @@ static uint counter_offset;
 static int thread_slot;
 static void *total_lock;
 static uint64 total;
+static void *random_lock;
+static uint64 random_state = 0x5eabed;
 
 static void
 fail(const char *message)
 {
     dr_fprintf(STDERR, "seabed-inscount: %s\n", message);
     dr_abort_with_code(1);
+}
+
+/* splitmix64: a fixed sequence, so every run sees the same "random" bytes. */
+static uint64
+next_random(void)
+{
+    uint64 z = (random_state += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+}
+
+static bool
+filter_syscall(void *context, int sysnum)
+{
+    return sysnum == SYS_getrandom;
+}
+
+/* Answers getrandom from the fixed sequence instead of the kernel. Random hash seeds, such as
+ * Rust's RandomState, would otherwise change the instructions a program executes. */
+static bool
+pre_syscall(void *context, int sysnum)
+{
+    if (sysnum != SYS_getrandom)
+        return true;
+    byte *buffer = (byte *)dr_syscall_get_param(context, 0);
+    size_t length = (size_t)dr_syscall_get_param(context, 1);
+    byte chunk[256];
+    size_t done = 0;
+    dr_mutex_lock(random_lock);
+    while (done < length) {
+        size_t size = length - done < sizeof(chunk) ? length - done : sizeof(chunk);
+        uint64 value = 0;
+        for (size_t i = 0; i < size; i++) {
+            if (i % 8 == 0)
+                value = next_random();
+            chunk[i] = (byte)(value >> (8 * (i % 8)));
+        }
+        size_t written = 0;
+        if (!dr_safe_write(buffer + done, size, chunk, &written) || written != size) {
+            dr_mutex_unlock(random_lock);
+            dr_syscall_set_result(context, (reg_t)-EFAULT);
+            return false;
+        }
+        done += size;
+    }
+    dr_mutex_unlock(random_lock);
+    dr_syscall_set_result(context, (reg_t)length);
+    return false;
 }
 
 static void
@@ -51,6 +105,9 @@ process_exit(void)
     /* DynamoRIO delivers the remaining thread exits before this callback. */
     dr_fprintf(STDERR, "\nseabed.instructions=%llu\n", (unsigned long long)total);
     dr_mutex_destroy(total_lock);
+    drmgr_unregister_pre_syscall_event(pre_syscall);
+    drmgr_unregister_filter_syscall_event(filter_syscall);
+    dr_mutex_destroy(random_lock);
     drmgr_unregister_tls_field(thread_slot);
     dr_raw_tls_cfree(counter_offset, 1);
     drreg_exit();
@@ -127,7 +184,10 @@ dr_client_main(client_id_t id, int argc, const char *argv[])
     if (thread_slot < 0 || !dr_raw_tls_calloc(&counter_segment, &counter_offset, 1, 0))
         fail("could not allocate per-thread instruction counters");
     total_lock = dr_mutex_create();
-    if (!drmgr_register_thread_init_event(thread_init) ||
+    random_lock = dr_mutex_create();
+    if (!drmgr_register_filter_syscall_event(filter_syscall) ||
+        !drmgr_register_pre_syscall_event(pre_syscall) ||
+        !drmgr_register_thread_init_event(thread_init) ||
         !drmgr_register_thread_exit_event(thread_exit) ||
         !drmgr_register_exit_event(process_exit) ||
         !drmgr_register_bb_instrumentation_event(analyze_block, instrument_block, NULL))

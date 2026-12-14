@@ -5,6 +5,10 @@ instructions executed by the main executable across all of its threads, includin
 into that executable. Shared libraries and subprocesses are excluded. Compare runs on the
 same architecture with the same input and executable arguments.
 
+The count is reproducible. The tool runs the target with address randomization off and answers
+`getrandom` from a fixed sequence, so random hash seeds and tables keyed by pointers count the same
+on every run. Entropy from elsewhere, such as `/dev/urandom` or the clock, can still change a count.
+
 Pass a native benchmark binary directly.
 
 ```sh
@@ -26,7 +30,7 @@ GitHub-hosted Ubuntu 24.04 runners.
 - name: Install Seabed inscount
   shell: bash
   run: |
-    version=v0.1.0
+    version=v0.2.0
     case "$(uname -m)" in
       x86_64) arch=amd64 ;;
       aarch64) arch=arm64 ;;

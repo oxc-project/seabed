@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 
 static void *
 work(void *arg)
@@ -34,6 +35,21 @@ main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "fail") == 0)
         return 42;
+
+    /* Spins for a count drawn from random bytes and addresses, which inscount keeps fixed. */
+    if (argc == 2 && strcmp(argv[1], "random") == 0) {
+        uint8_t byte;
+        if (getrandom(&byte, sizeof(byte), 0) != 1)
+            return 5;
+        void *heap = malloc(64);
+        if (heap == NULL)
+            return 6;
+        uint64_t spins = 1 + byte + (((uintptr_t)heap >> 4) & 0xff) + (((uintptr_t)&byte >> 4) & 0xff);
+        free(heap);
+        work(&spins);
+        puts("fixture complete");
+        return 0;
+    }
 
     if (argc != 4 || strcmp(argv[3], "argument with spaces") != 0)
         return 2;

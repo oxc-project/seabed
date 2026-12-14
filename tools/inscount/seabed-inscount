@@ -8,5 +8,6 @@ fi
 shift
 
 root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
-exec "$root/dynamorio/bin64/drrun" -root "$root/dynamorio" -no_follow_children \
+# Fixed addresses keep code that hashes or aligns on pointers counting the same on every run.
+exec setarch "$(uname -m)" --addr-no-randomize "$root/dynamorio/bin64/drrun" -root "$root/dynamorio" -no_follow_children \
     -c "$root/libseabed_inscount.so" -- "$@"

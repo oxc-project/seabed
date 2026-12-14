@@ -8,3 +8,5 @@ add_library(seabed_inscount SHARED inscount.c)
 configure_DynamoRIO_client(seabed_inscount)
 use_DynamoRIO_extension(seabed_inscount drmgr_static)
 use_DynamoRIO_extension(seabed_inscount drreg_static)
+# DynamoRIO's loader doesn't provide __stack_chk_fail to clients.
+target_compile_options(seabed_inscount PRIVATE -fno-stack-protector)

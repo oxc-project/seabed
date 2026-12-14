@@ -47,6 +47,23 @@ for workers in 0 4; do
         "$workers" "$baseline" "$candidate" "$expected_delta"
 done
 
+# Random bytes and addresses must not change the count.
+random_count() {
+    "$tool" -- ./fixture random > stdout.log 2> stderr.log || {
+        cat stderr.log >&2
+        return 1
+    }
+    [[ $(cat stdout.log) == "fixture complete" ]] || return 1
+    sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' stderr.log
+}
+first=$(random_count)
+second=$(random_count)
+if [[ ! $first =~ ^[0-9]+$ || $first != "$second" ]]; then
+    printf 'random fixture counted %s and then %s\n' "$first" "$second" >&2
+    exit 1
+fi
+printf 'random fixture=%s on both runs\n' "$first"
+
 status=0
 "$tool" -- ./fixture fail > stdout.log 2> stderr.log || status=$?
 if [[ $status != 42 ]]; then
