@@ -24,10 +24,10 @@ fi
 
 machine=$(uname -m)
 if ! command -v seabed-inscount > /dev/null; then
-    version=v0.1.0
+    version=v0.2.0
     case "$machine" in
-        x86_64) arch=amd64 sha256=da8ad414ee38f39db1153fffe4e7e62bf151d4ec069b343853056b5b85f49eba ;;
-        aarch64) arch=arm64 sha256=50f6abb30d7a5cda9fc8ab28537e4fac3ea89ba095299aa0345d1298b0fcf5b1 ;;
+        x86_64) arch=amd64 sha256=765afb7545ba5945f905ba4cda4b101b767864f706b5bc913faee4c765e5fa61 ;;
+        aarch64) arch=arm64 sha256=4ba5cd1767d2350bc8c0ddc5ad4f93742e4ddba08f65c08f5f9cd290a7ea3fe7 ;;
         *)
             echo "::error::seabed-inscount doesn't support $machine." >&2
             exit 1
@@ -51,8 +51,7 @@ trap 'rm -f -- "$out" "$err" "$counts"' EXIT
 # Sets `count` to the instructions one run of the named benchmark executes.
 measure() {
     local exe=$1 name=$2
-    # The transformer hashes arena addresses, so randomized addresses would change the count.
-    if ! setarch "$machine" -R seabed-inscount -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
+    if ! seabed-inscount -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
         cat -- "$out" "$err"
         echo "::endgroup::"
         echo "::error::$name failed under seabed-inscount." >&2

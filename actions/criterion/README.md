@@ -34,11 +34,11 @@ How it counts:
   iteration. The count covers that whole process: criterion's startup, loading inputs, the setup,
   and the iteration. It's larger than the iteration alone, but the same on every run of the same
   code.
-- Address randomization is off while counting (`setarch -R`), so code that hashes pointers counts
-  the same on every run.
+- inscount keeps random seeds and addresses fixed, so code that seeds hash tables randomly or hashes
+  pointers counts the same on every run.
 - Benchmark names are criterion's ids, such as `parser/react.development.js`.
 - The benchmarks run from the step's working directory, which is the checkout by default.
-- The action uses `seabed-inscount` from the path when it's there. Otherwise it installs v0.1.0 and
+- The action uses `seabed-inscount` from the path when it's there. Otherwise it installs v0.2.0 and
   checks the archive's SHA-256.
 - Pull requests from forks are skipped with a notice, before anything is counted.
 
@@ -53,5 +53,5 @@ The `url` output links to the full report.
 To reproduce one count on Linux, run the executable's `--list` once, then:
 
 ```sh
-setarch "$(uname -m)" -R seabed-inscount -- path/to/parser-<hash> --test --exact parser/react.development.js
+seabed-inscount -- path/to/parser-<hash> --test --exact parser/react.development.js
 ```
