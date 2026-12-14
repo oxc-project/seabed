@@ -3,7 +3,7 @@ import { defineEnv, string, url } from "void/env";
 export default defineEnv({
   /** The GitHub App that comments on pull requests. Reporting is skipped when unset. */
   GITHUB_APP_ID: string().optional(),
-  /** The app's private key as a PKCS#8 PEM, optionally base64-encoded. */
+  /** The app's RSA private key as GitHub issues it (PEM), optionally base64-encoded. */
   GITHUB_APP_PRIVATE_KEY: string().optional(),
   /** GitHub's REST API, for GitHub Enterprise or a local stand-in. */
   GITHUB_API_URL: url().default("https://api.github.com"),

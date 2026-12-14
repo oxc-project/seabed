@@ -90,22 +90,26 @@ One-time setup:
    ```sh
    pnpm void connect https://api.void.cloud
    pnpm void deploy --platform void --project oxc-seabed
-   pnpm void github connect oxc-seabed --repo oxc-project/seabed --executor github_actions
+   pnpm void github join   # links your Void account to the org's void-deploy installation
+   pnpm void github connect oxc-seabed --repo oxc-project/seabed --branch main \
+     --executor github_actions --workflow .github/workflows/app.yml
    ```
 
-2. Create a GitHub App with these repository permissions, and no webhook:
+2. Seabed reports through a GitHub App; oxc-project uses its existing oxc-guard app (ID 3400036).
+   The app needs these repository permissions:
    - Pull requests: read and write
-   - Commit statuses: read and write
    - Contents: read
    - Metadata: read
+   - Commit statuses: read and write, for the `seabed/<arch>` statuses. Without it, Seabed only
+     comments.
 
-   Install it on the repositories that upload. Generate a private key, convert it to PKCS#8, and
-   store both values:
+   Each installation token Seabed creates is limited to one repository and these permissions. The
+   private key still carries all of the app's access, so generate one just for Seabed on the app's
+   settings page, where it can be revoked on its own, and store it with the app ID:
 
    ```sh
-   openssl pkcs8 -topk8 -nocrypt -in key.pem -out key.pkcs8.pem
-   pnpm void secret put GITHUB_APP_ID
-   pnpm void secret put GITHUB_APP_PRIVATE_KEY   # the PEM, or base64 of it
+   pnpm void secret put GITHUB_APP_ID=3400036
+   pnpm void secret put GITHUB_APP_PRIVATE_KEY < path/to/downloaded-key.pem
    ```
 
 3. Set the `SEABED_URL` repository variable to `https://oxc-seabed.void.app` so the inscount

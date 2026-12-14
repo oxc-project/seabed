@@ -69,11 +69,12 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
   // A newer push to the pull request supersedes this run; its own message sets the status.
   const isLatest = latest.some((pullRun) => pullRun.id === run.id);
   if (isLatest && run.headSha !== null) {
-    await github.setStatus(run.repository, run.headSha, {
+    const set = await github.setStatus(run.repository, run.headSha, {
       context: `seabed/${run.arch}`,
       ...commitStatus(comparison.summary),
       target_url: runUrl(origin, run),
     });
+    if (!set) logger.info("seabed.status.skipped", { repository: run.repository, reason: "no statuses:write" });
   }
   return "done";
 }

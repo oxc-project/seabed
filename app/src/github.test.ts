@@ -1,6 +1,14 @@
-import { exportPKCS8, generateKeyPair, decodeJwt } from "jose";
+import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
+import { jwtVerify } from "jose";
 import { describe, expect, it } from "vite-plus/test";
-import { COMMENT_CLAIM_MS, GitHubApp, decideCommentAction, normalizePrivateKey } from "./github";
+import { COMMENT_CLAIM_MS, GitHubApp, decideCommentAction, normalizePrivateKey, tokenPermissions } from "./github";
+
+/** GitHub issues PKCS#1 keys like this one. */
+const { privateKey: pkcs1Pem } = generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: "spki", format: "pem" },
+  privateKeyEncoding: { type: "pkcs1", format: "pem" },
+});
 
 describe("decideCommentAction", () => {
   const now = 1_000_000;
@@ -31,16 +39,39 @@ describe("normalizePrivateKey", () => {
     expect(normalizePrivateKey(pem.replaceAll("\n", "\\n"))).toBe(pem);
   });
 
-  it("explains how to convert a PKCS#1 key", () => {
-    expect(() => normalizePrivateKey("-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----")).toThrow(
-      /openssl pkcs8/,
+  it("wraps a PKCS#1 key, as GitHub issues it, in PKCS#8", () => {
+    const pkcs8Pem = createPrivateKey(pkcs1Pem).export({ type: "pkcs8", format: "pem" }).toString().trim();
+    expect(normalizePrivateKey(pkcs1Pem)).toBe(pkcs8Pem);
+    expect(normalizePrivateKey(btoa(pkcs1Pem))).toBe(pkcs8Pem);
+  });
+
+  it("rejects other keys", () => {
+    expect(() => normalizePrivateKey("-----BEGIN EC PRIVATE KEY-----\nMIIB\n-----END EC PRIVATE KEY-----")).toThrow(
+      /RSA private key/,
     );
   });
 });
 
+describe("tokenPermissions", () => {
+  it("keeps only what Seabed needs, at the lower level", () => {
+    expect(
+      tokenPermissions({
+        actions: "write",
+        contents: "write",
+        metadata: "read",
+        pull_requests: "write",
+        workflows: "write",
+      }),
+    ).toEqual({ contents: "read", metadata: "read", pull_requests: "write" });
+    expect(tokenPermissions({ pull_requests: "admin", statuses: "read" })).toEqual({
+      pull_requests: "write",
+      statuses: "read",
+    });
+  });
+});
+
 describe("GitHubApp", () => {
-  it("authenticates as the repository's installation and caches the token", async () => {
-    const { privateKey } = await generateKeyPair("RS256", { extractable: true });
+  function stubGitHub(granted: Record<string, string>) {
     const calls: { method: string; url: string; authorization: string; body?: string }[] = [];
     const fetchStub: typeof fetch = async (input, init) => {
       const url = String(input);
@@ -51,26 +82,65 @@ describe("GitHubApp", () => {
         authorization: headers.get("Authorization") ?? "",
         body: init?.body as string | undefined,
       });
-      if (url.endsWith("/repos/oxc-project/oxc/installation")) return Response.json({ id: 99 });
+      if (url.endsWith("/repos/oxc-project/oxc/installation")) return Response.json({ id: 99, permissions: granted });
       if (url.endsWith("/app/installations/99/access_tokens")) {
-        return Response.json({ token: "ghs_test", expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+        const { permissions } = JSON.parse(init?.body as string) as { permissions: Record<string, string> };
+        return Response.json({
+          token: "ghs_test",
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+          permissions,
+        });
       }
       if (url.includes("/commits?")) return Response.json([{ sha: "a" }, { sha: "b" }]);
       if (url.endsWith("/issues/5/comments")) return Response.json({ id: 1234 }, { status: 201 });
+      if (url.includes("/statuses/")) return Response.json({}, { status: 201 });
       return new Response("not found", { status: 404 });
     };
+    return { calls, app: new GitHubApp({ appId: "42", privateKey: pkcs1Pem }, fetchStub) };
+  }
 
-    const app = new GitHubApp({ appId: "42", privateKey: await exportPKCS8(privateKey) }, fetchStub);
+  const status = { state: "success", context: "seabed/amd64", description: "ok", target_url: "https://example.com" };
+
+  it("authenticates as the repository's installation with a narrowed token", async () => {
+    const { app, calls } = stubGitHub({
+      actions: "write",
+      contents: "write",
+      metadata: "read",
+      pull_requests: "write",
+      workflows: "write",
+    });
     expect(await app.commitsFrom("oxc-project/oxc", "a".repeat(40), 100)).toEqual(["a", "b"]);
     expect(await app.createComment("oxc-project/oxc", 5, "hello")).toBe(1234);
+    // Without statuses:write, the status is skipped rather than failing the report.
+    expect(await app.setStatus("oxc-project/oxc", "a".repeat(40), status)).toBe(false);
 
     const [installation, accessToken, commits, comment] = calls;
     expect(installation.authorization).toMatch(/^Bearer /);
-    expect(decodeJwt(installation.authorization.slice("Bearer ".length)).iss).toBe("42");
+    const jwt = installation.authorization.slice("Bearer ".length);
+    const { payload } = await jwtVerify(jwt, createPublicKey(pkcs1Pem));
+    expect(payload.iss).toBe("42");
     expect(accessToken.method).toBe("POST");
+    expect(JSON.parse(accessToken.body!)).toEqual({
+      repositories: ["oxc"],
+      permissions: { contents: "read", metadata: "read", pull_requests: "write" },
+    });
     expect(commits.authorization).toBe("token ghs_test");
     expect(comment).toMatchObject({ method: "POST", authorization: "token ghs_test", body: '{"body":"hello"}' });
-    // The installation token is reused for the second request.
+    // The installation token is reused, and no status was posted.
     expect(calls).toHaveLength(4);
+  });
+
+  it("sets commit statuses when the app may", async () => {
+    const { app, calls } = stubGitHub({ metadata: "read", pull_requests: "write", statuses: "write" });
+    expect(await app.setStatus("oxc-project/oxc", "a".repeat(40), status)).toBe(true);
+    expect(JSON.parse(calls[1].body!).permissions).toEqual({
+      metadata: "read",
+      pull_requests: "write",
+      statuses: "write",
+    });
+    expect(calls[2]).toMatchObject({
+      method: "POST",
+      url: `https://api.github.com/repos/oxc-project/oxc/statuses/${"a".repeat(40)}`,
+    });
   });
 });

@@ -18,20 +18,50 @@ export class GitHubError extends Error {
   }
 }
 
-/** Accepts a PKCS#8 PEM, optionally base64-encoded or with escaped newlines. */
+/**
+ * Returns the key as a PKCS#8 PEM, which WebCrypto imports. GitHub issues PKCS#1 keys, so those
+ * are wrapped. The value may also be base64-encoded or have escaped newlines.
+ */
 export function normalizePrivateKey(value: string): string {
   let pem = value.trim();
   if (!pem.startsWith("-----BEGIN")) pem = atob(pem).trim();
   pem = pem.replaceAll("\\n", "\n");
-  if (pem.includes("BEGIN RSA PRIVATE KEY")) {
-    throw new Error(
-      "GITHUB_APP_PRIVATE_KEY is a PKCS#1 key. Convert it with: openssl pkcs8 -topk8 -nocrypt -in key.pem -out key.pkcs8.pem",
-    );
+  if (pem.includes("-----BEGIN RSA PRIVATE KEY-----")) {
+    return encodePem("PRIVATE KEY", pkcs1ToPkcs8(decodePem(pem)));
   }
-  if (!pem.includes("BEGIN PRIVATE KEY")) {
-    throw new Error("GITHUB_APP_PRIVATE_KEY must be a PEM-encoded PKCS#8 private key");
+  if (!pem.includes("-----BEGIN PRIVATE KEY-----")) {
+    throw new Error("GITHUB_APP_PRIVATE_KEY must be a PEM-encoded RSA private key");
   }
   return pem;
+}
+
+function decodePem(pem: string): Uint8Array {
+  const base64 = pem.replace(/-----(BEGIN|END) [A-Z ]+-----/g, "").replace(/\s/g, "");
+  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+}
+
+function encodePem(label: string, der: Uint8Array): string {
+  const base64 = btoa(String.fromCharCode(...der));
+  return `-----BEGIN ${label}-----\n${base64.replace(/.{64}/g, "$&\n").trimEnd()}\n-----END ${label}-----`;
+}
+
+// PrivateKeyInfo's version 0 and AlgorithmIdentifier { rsaEncryption, NULL }, DER-encoded.
+const PKCS8_RSA_PREFIX = [
+  0x02, 0x01, 0x00, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+];
+
+/** Wraps a PKCS#1 RSAPrivateKey in a PKCS#8 PrivateKeyInfo. */
+function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array {
+  const octetString = [0x04, ...derLength(pkcs1.length)];
+  const contentLength = PKCS8_RSA_PREFIX.length + octetString.length + pkcs1.length;
+  return Uint8Array.from([0x30, ...derLength(contentLength), ...PKCS8_RSA_PREFIX, ...octetString, ...pkcs1]);
+}
+
+function derLength(length: number): number[] {
+  if (length < 0x80) return [length];
+  const bytes: number[] = [];
+  for (let rest = length; rest > 0; rest = Math.floor(rest / 256)) bytes.unshift(rest % 256);
+  return [0x80 | bytes.length, ...bytes];
 }
 
 export function readAppConfig(env: {
@@ -43,16 +73,43 @@ export function readAppConfig(env: {
   return { appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY, apiUrl: env.GITHUB_API_URL };
 }
 
+type PermissionLevel = "read" | "write" | "admin";
+type Permissions = Record<string, PermissionLevel>;
+
+/**
+ * Everything Seabed needs. Each installation token is limited to these and to one repository,
+ * because a shared app may hold much broader permissions.
+ */
+const WANTED_PERMISSIONS: Permissions = {
+  contents: "read",
+  metadata: "read",
+  pull_requests: "write",
+  statuses: "write",
+};
+
+const LEVELS: PermissionLevel[] = ["read", "write", "admin"];
+
+/** The wanted permissions the installation grants, at the lower of the two levels. */
+export function tokenPermissions(granted: Permissions): Permissions {
+  const permissions: Permissions = {};
+  for (const [name, wanted] of Object.entries(WANTED_PERMISSIONS)) {
+    const level = granted[name];
+    if (level === undefined) continue;
+    permissions[name] = LEVELS.indexOf(level) < LEVELS.indexOf(wanted) ? level : wanted;
+  }
+  return permissions;
+}
+
 interface CachedToken {
   token: string;
   expiresAt: number;
+  permissions: Permissions;
 }
 
 /** A GitHub App client that authenticates as the installation on each repository. */
 export class GitHubApp {
   private signingKey: Promise<CryptoKey> | null = null;
-  private readonly installations = new Map<string, number>();
-  private readonly tokens = new Map<number, CachedToken>();
+  private readonly tokens = new Map<string, CachedToken>();
 
   constructor(
     private readonly config: GitHubAppConfig,
@@ -87,19 +144,23 @@ export class GitHubApp {
     await this.request(repository, "PATCH", `/repos/${repository}/issues/comments/${commentId}`, { body });
   }
 
+  /** Returns false, without calling GitHub, when the app can't write commit statuses. */
   async setStatus(
     repository: string,
     sha: string,
     status: { state: string; context: string; description: string; target_url: string },
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const { permissions } = await this.installationToken(repository);
+    if (permissions.statuses !== "write") return false;
     await this.request(repository, "POST", `/repos/${repository}/statuses/${sha}`, {
       ...status,
       description: status.description.slice(0, 140),
     });
+    return true;
   }
 
   private async request<T = unknown>(repository: string, method: string, path: string, body?: unknown): Promise<T> {
-    const token = await this.installationToken(repository);
+    const { token } = await this.installationToken(repository);
     return this.call<T>(method, path, `token ${token}`, body);
   }
 
@@ -126,28 +187,36 @@ export class GitHubApp {
     return (response.status === 204 ? undefined : await response.json()) as T;
   }
 
-  private async installationToken(repository: string): Promise<string> {
-    let installation = this.installations.get(repository);
-    if (installation === undefined) {
-      const found = await this.call<{ id: number }>(
-        "GET",
-        `/repos/${repository}/installation`,
-        `Bearer ${await this.appJwt()}`,
-      );
-      installation = found.id;
-      this.installations.set(repository, installation);
-    }
+  /**
+   * Looks the installation up again with each new token (hourly), so permission changes apply
+   * without a redeploy.
+   */
+  private async installationToken(repository: string): Promise<CachedToken> {
+    const cached = this.tokens.get(repository);
+    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached;
 
-    const cached = this.tokens.get(installation);
-    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached.token;
-
-    const created = await this.call<{ token: string; expires_at: string }>(
-      "POST",
-      `/app/installations/${installation}/access_tokens`,
-      `Bearer ${await this.appJwt()}`,
+    const jwt = `Bearer ${await this.appJwt()}`;
+    const installation = await this.call<{ id: number; permissions: Permissions }>(
+      "GET",
+      `/repos/${repository}/installation`,
+      jwt,
     );
-    this.tokens.set(installation, { token: created.token, expiresAt: Date.parse(created.expires_at) });
-    return created.token;
+    const created = await this.call<{ token: string; expires_at: string; permissions?: Permissions }>(
+      "POST",
+      `/app/installations/${installation.id}/access_tokens`,
+      jwt,
+      {
+        repositories: [repository.slice(repository.indexOf("/") + 1)],
+        permissions: tokenPermissions(installation.permissions),
+      },
+    );
+    const token = {
+      token: created.token,
+      expiresAt: Date.parse(created.expires_at),
+      permissions: created.permissions ?? tokenPermissions(installation.permissions),
+    };
+    this.tokens.set(repository, token);
+    return token;
   }
 
   private async appJwt(): Promise<string> {
