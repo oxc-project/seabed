@@ -21,7 +21,9 @@ compares each pull request with its base, and reports the result on the pull req
    the pull request and sets a `seabed/<arch>` status on its head commit. When a baseline arrives
    after a pull request's run, the pull request's report refreshes too.
 
-Uploads for the same commit and architecture merge, so sharded jobs need no coordination.
+Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Each
+upload reports the run again, unless it sets `publish: false`; then the run is reported once, when
+a final job calls `POST /api/v1/publish`.
 
 ## Develop
 
@@ -71,11 +73,18 @@ issued with audience `seabed`:
   "arch": "amd64",
   "head_sha": "<pull request head, optional>",
   "base_sha": "<pull request base or previous tip, optional>",
-  "benchmarks": { "parser[checker.ts]": 123456789 }
+  "benchmarks": { "parser[checker.ts]": 123456789 },
+  "publish": true
 }
 ```
 
-It responds with `url`, `summary`, and `markdown`. `GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64`
+It responds with `url`, `summary`, and `markdown`. With `"publish": false`, Seabed stores the counts
+without commenting or setting statuses.
+
+`POST /api/v1/publish`, with the same token, reports every run uploaded for the token's commit and
+responds with `runs`, each with its `arch` and `url`. It responds with 404 when nothing was uploaded
+for the commit.
+`GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64`
 returns a run's full comparison as JSON.
 
 ## Deploy

@@ -1,11 +1,20 @@
 import { logger } from "void/log";
 import { queues } from "void/queues";
 import type { Summary } from "./compare";
-import { MAX_ANCESTORS } from "./constants";
+import { MAX_ANCESTORS, type Arch } from "./constants";
 import type { UploadIdentity } from "./oidc";
 import { gitHubApp, runContext, runUrl } from "./publish";
 import { renderRunReport } from "./report";
-import { findRun, loadComparison, pullRunsWithBase, upsertMeasurements, upsertRun, type Run } from "./runs";
+import {
+  findRun,
+  loadComparison,
+  pullRunsWithBase,
+  runsForCommit,
+  saveSummary,
+  upsertMeasurements,
+  upsertRun,
+  type Run,
+} from "./runs";
 import type { UploadBody } from "./upload";
 
 export interface UploadResult {
@@ -52,14 +61,36 @@ export async function acceptUpload(input: {
     now,
   );
   await upsertMeasurements(run.id, body.benchmarks);
-  await enqueueReports(run, now);
 
   const comparison = await loadComparison(run);
+  if (body.publish === false) await saveSummary(run.id, comparison.summary);
+  else await enqueueReports(run, now);
   return {
     url: runUrl(origin, run),
     summary: comparison.summary,
     markdown: renderRunReport({ run: runContext(run, origin), comparison }),
   };
+}
+
+export interface PublishResult {
+  runs: { arch: Arch; url: string }[];
+}
+
+/**
+ * Reports every run uploaded for a commit, as an upload with `publish` would: the pull request's
+ * comment and statuses, or for a base-branch commit, the pull requests waiting on it as a baseline.
+ * Returns null when nothing was uploaded for the commit.
+ */
+export async function publishCommit(input: {
+  identity: UploadIdentity;
+  origin: string;
+}): Promise<PublishResult | null> {
+  const { identity, origin } = input;
+  const runs = await runsForCommit(identity.repository, identity.sha);
+  if (runs.length === 0) return null;
+  const now = Date.now();
+  await Promise.all(runs.map((run) => enqueueReports(run, now)));
+  return { runs: runs.map((run) => ({ arch: run.arch, url: runUrl(origin, run) })) };
 }
 
 async function resolveAncestors(repository: string, baseSha: string | null): Promise<string[]> {

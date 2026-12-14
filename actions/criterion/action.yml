@@ -11,6 +11,11 @@ inputs:
   repeat:
     description: Count each benchmark this many times and fail if the counts differ.
     default: "1"
+  publish:
+    description: >-
+      Set to false when other jobs upload counts for the same commit, then run the publish action
+      once they finish, so Seabed comments once.
+    default: "true"
 
 outputs:
   url:
@@ -25,5 +30,6 @@ runs:
       env:
         SEABED_BENCHMARKS: ${{ inputs.benchmarks }}
         SEABED_URL: ${{ inputs.url }}
+        SEABED_PUBLISH: ${{ inputs.publish }}
         SEABED_REPEAT: ${{ inputs.repeat }}
       run: bash "$GITHUB_ACTION_PATH/count.sh"

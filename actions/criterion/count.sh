@@ -3,19 +3,11 @@ set -euo pipefail
 
 benchmarks=${SEABED_BENCHMARKS:?pass the benchmarks input}
 repeat=${SEABED_REPEAT:-1}
-event=${GITHUB_EVENT_PATH:?run this step in GitHub Actions}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
 
-# The same check as upload.sh, made first so that forks and missing permissions fail fast.
-if [[ -z ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]]; then
-    head_repo=$(jq -r '.pull_request.head.repo.full_name // empty' "$event")
-    if [[ -n $head_repo && $head_repo != "$GITHUB_REPOSITORY" ]]; then
-        echo "::notice::Skipping Seabed: GitHub doesn't issue OIDC tokens to pull requests from forks."
-        exit 0
-    fi
-    echo "::error::Grant the job 'id-token: write' so it can authenticate to Seabed." >&2
-    exit 1
-fi
+# upload.sh checks too, but checking first skips forks and missing permissions before counting.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../upload/oidc.sh"
+seabed_require_oidc
 
 if [[ ! $repeat =~ ^[1-9][0-9]*$ ]]; then
     echo "::error::repeat must be a positive integer, not '$repeat'." >&2

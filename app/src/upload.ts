@@ -24,6 +24,11 @@ export const uploadBodySchema = z.object({
   /** The pull request's base commit, or the previous tip for a push. */
   base_sha: shaSchema.optional(),
   benchmarks: benchmarksSchema,
+  /**
+   * False when the upload is one shard of a run: Seabed stores it without reporting, and
+   * `POST /api/v1/publish` reports the run once every shard has uploaded. Defaults to true.
+   */
+  publish: z.boolean().optional(),
 });
 
 export type UploadBody = z.infer<typeof uploadBodySchema>;

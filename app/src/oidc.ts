@@ -42,6 +42,18 @@ export function bearerToken(header: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
+/** Verifies a request's `Authorization` header, throwing UploadAuthError when it can't upload. */
+export async function authenticate(
+  authorization: string | undefined,
+  allowedOwners: ReadonlySet<string>,
+): Promise<UploadIdentity> {
+  const token = bearerToken(authorization);
+  if (token === null) {
+    throw new UploadAuthError("Send a GitHub Actions OIDC token with audience `seabed` as a bearer token", 401);
+  }
+  return verifyUploadToken(token, { allowedOwners });
+}
+
 export function parseOwners(value: string): Set<string> {
   return new Set(
     value

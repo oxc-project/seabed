@@ -11,6 +11,11 @@ inputs:
   arch:
     description: amd64 or arm64. Detected from the runner when empty.
     default: ""
+  publish:
+    description: >-
+      Set to false when other jobs upload counts for the same commit, then run the publish action
+      once they finish, so Seabed comments once.
+    default: "true"
 
 outputs:
   url:
@@ -25,5 +30,6 @@ runs:
       env:
         SEABED_RESULTS: ${{ inputs.results }}
         SEABED_URL: ${{ inputs.url }}
+        SEABED_PUBLISH: ${{ inputs.publish }}
         SEABED_ARCH: ${{ inputs.arch }}
       run: bash "$GITHUB_ACTION_PATH/upload.sh"

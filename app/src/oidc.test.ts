@@ -4,6 +4,7 @@ import {
   GITHUB_OIDC_ISSUER,
   OIDC_AUDIENCE,
   UploadAuthError,
+  authenticate,
   bearerToken,
   parseOwners,
   verifyUploadToken,
@@ -105,6 +106,12 @@ describe("verifyUploadToken", () => {
   it("rejects tokens without GitHub Actions claims", async () => {
     const { sha: _sha, ...withoutSha } = claims;
     expect((await rejection(sign(withoutSha))).message).toMatch(/missing GitHub Actions claims/);
+  });
+});
+
+describe("authenticate", () => {
+  it.each([undefined, "Basic abc"])("rejects the header %s before verifying anything", async (header) => {
+    await expect(authenticate(header, allowedOwners)).rejects.toMatchObject({ status: 401 });
   });
 });
 

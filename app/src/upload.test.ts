@@ -9,7 +9,13 @@ describe("uploadBodySchema", () => {
     expect(uploadBodySchema.parse(body)).toEqual(body);
   });
 
+  it("accepts an upload that defers reporting", () => {
+    const body = { arch: "amd64", publish: false, benchmarks: { a: 1 } };
+    expect(uploadBodySchema.parse(body)).toEqual(body);
+  });
+
   it.each([
+    ["publish sent as a string", { arch: "amd64", publish: "false", benchmarks: { a: 1 } }],
     ["an unknown architecture", { arch: "riscv64", benchmarks: { a: 1 } }],
     ["no benchmarks", { arch: "amd64", benchmarks: {} }],
     ["a zero count", { arch: "amd64", benchmarks: { a: 0 } }],

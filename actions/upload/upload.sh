@@ -3,15 +3,14 @@ set -euo pipefail
 
 results=${SEABED_RESULTS:?pass the results input}
 url=${SEABED_URL:-https://oxc-seabed.void.app}
+publish=${SEABED_PUBLISH:-true}
 event=${GITHUB_EVENT_PATH:?run this step in GitHub Actions}
 
-if [[ -z ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]]; then
-    head_repo=$(jq -r '.pull_request.head.repo.full_name // empty' "$event")
-    if [[ -n $head_repo && $head_repo != "$GITHUB_REPOSITORY" ]]; then
-        echo "::notice::Skipping the Seabed upload: GitHub doesn't issue OIDC tokens to pull requests from forks."
-        exit 0
-    fi
-    echo "::error::Grant the job 'id-token: write' so it can authenticate to Seabed." >&2
+source "$(dirname -- "${BASH_SOURCE[0]}")/oidc.sh"
+seabed_require_oidc
+
+if [[ $publish != true && $publish != false ]]; then
+    echo "::error::publish must be true or false, not '$publish'." >&2
     exit 1
 fi
 
@@ -32,15 +31,14 @@ if ! jq -e '.benchmarks | type == "object" and length > 0' "$results" > /dev/nul
     exit 1
 fi
 
-token=$(curl --fail --silent --show-error --retry 3 \
-    -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-    "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=seabed" | jq -r .value)
-echo "::add-mask::$token"
+seabed_token
 
 # The base is the pull request's base commit, or the previous tip for a push.
-payload=$(jq -cn --arg arch "$arch" --slurpfile event "$event" --slurpfile results "$results" '
+payload=$(jq -cn --arg arch "$arch" --arg publish "$publish" --slurpfile event "$event" \
+    --slurpfile results "$results" '
     ($event[0]) as $e
     | {arch: $arch, benchmarks: $results[0].benchmarks}
+    + (if $publish == "false" then {publish: false} else {} end)
     + (if $e.pull_request.head.sha then {head_sha: $e.pull_request.head.sha} else {} end)
     + (($e.pull_request.base.sha // $e.before // "") as $base
         | if ($base | test("^[0-9a-f]{40}$")) and ($base | test("^0+$") | not)
