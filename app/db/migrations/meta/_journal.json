@@ -15,6 +15,13 @@
       "when": 1797246638840,
       "tag": "20261214111038_spicy_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797258545128,
+      "tag": "20261214142905_strong_wendigo",
+      "breakpoints": true
     }
   ]
 }

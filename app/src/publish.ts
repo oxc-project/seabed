@@ -9,7 +9,8 @@ import {
   getRun,
   latestPullRuns,
   loadComparison,
-  pullRunsWithBase,
+  pullRunsOnBase,
+  baseIsAwaiting,
   saveSummary,
   setCommentId,
   startAwaiting,
@@ -103,13 +104,10 @@ async function workflowFinished(run: Run): Promise<boolean> {
   }
 }
 
-/** Reports the run and, for a base-branch commit, the pull requests waiting on it as a baseline. */
+/** Reports the run and the pull requests whose base it measured, such as stacked pull requests above it. */
 async function enqueueReports(run: Run, now: number): Promise<void> {
-  const runIds = [run.id];
-  if (run.prNumber === null) {
-    const waiting = await pullRunsWithBase(run.repository, run.sha, run.arch, now - BASELINE_REFRESH_WINDOW_MS);
-    runIds.push(...waiting.map((pullRun) => pullRun.id));
-  }
+  const dependents = await pullRunsOnBase(run, now - BASELINE_REFRESH_WINDOW_MS);
+  const runIds = [run.id, ...dependents.map((pullRun) => pullRun.id)];
   await Promise.all(runIds.map((runId) => queues.report.send({ runId })));
 }
 
@@ -126,6 +124,8 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
 
   const github = gitHubApp();
   if (run.prNumber === null || github === null) return "done";
+  // The base's run reports this pull request again when its workflow finishes.
+  if (await baseIsAwaiting(run, now - MAX_WAIT_MS)) return "done";
   const origin = env.SEABED_PUBLIC_URL;
 
   const latest = await latestPullRuns(run.repository, run.prNumber);

@@ -8,7 +8,7 @@ import { devUploadBodySchema } from "../../../src/upload";
  * GitHub would return, so uploads can be tested without CI.
  */
 export const POST = defineHandler.withValidator({ body: devUploadBodySchema })(async (c, { body }) => {
-  const { repository, sha, ref, event, ancestors, run_id, ...upload } = body;
+  const { repository, sha, ref, event, ancestors, run_id, tree, base_tree, ...upload } = body;
   const result = await acceptUpload({
     identity: {
       repository,
@@ -23,6 +23,7 @@ export const POST = defineHandler.withValidator({ body: devUploadBodySchema })(a
     body: upload,
     origin: new URL(c.req.url).origin,
     ancestors: ancestors ?? (upload.base_sha === undefined ? [] : [upload.base_sha]),
+    trees: { tree: tree ?? null, baseTree: base_tree ?? null },
   });
   return c.json(result);
 });

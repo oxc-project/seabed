@@ -16,6 +16,10 @@ export const runs = sqliteTable(
     baseSha: text("base_sha"),
     /** Base-branch commits to search for baselines, newest first, starting at `baseSha`. */
     ancestors: text("ancestors", { mode: "json" }).$type<string[]>().notNull(),
+    /** The measured commit's tree. Runs with the same tree measured the same code. */
+    tree: text("tree"),
+    /** `baseSha`'s tree, which finds the base's counts in runs measured under other commits. */
+    baseTree: text("base_tree"),
     githubRunId: text("github_run_id").notNull(),
     githubRunAttempt: integer("github_run_attempt").notNull(),
     /** Written with each upload; pages compute full comparisons live. */
@@ -29,6 +33,8 @@ export const runs = sqliteTable(
     uniqueIndex("runs_commit").on(table.repository, table.sha, table.arch),
     index("runs_pull").on(table.repository, table.prNumber),
     index("runs_base").on(table.repository, table.baseSha),
+    index("runs_tree").on(table.repository, table.tree),
+    index("runs_base_tree").on(table.repository, table.baseTree),
     index("runs_history").on(table.repository, table.arch, table.event, table.ref, table.createdAt),
   ],
 );

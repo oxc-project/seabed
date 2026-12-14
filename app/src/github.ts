@@ -120,23 +120,23 @@ export class GitHubApp {
   ) {}
 
   /** First-parent history isn't available over REST; on a linear main branch this matches it. */
-  async commitsFrom(repository: string, sha: string, count: number): Promise<string[]> {
-    const commits = await this.request<{ sha: string }[]>(
+  async commitsFrom(repository: string, sha: string, count: number): Promise<{ sha: string; tree: string }[]> {
+    const commits = await this.request<{ sha: string; commit: { tree: { sha: string } } }[]>(
       repository,
       "GET",
       `/repos/${repository}/commits?sha=${sha}&per_page=${count}`,
     );
-    return commits.map((commit) => commit.sha);
+    return commits.map((commit) => ({ sha: commit.sha, tree: commit.commit.tree.sha }));
   }
 
-  /** The commit's parents, first parent first. */
-  async commitParents(repository: string, sha: string): Promise<string[]> {
-    const commit = await this.request<{ parents: { sha: string }[] }>(
+  /** The commit's tree and parents, first parent first. */
+  async commit(repository: string, sha: string): Promise<{ tree: string; parents: string[] }> {
+    const commit = await this.request<{ tree: { sha: string }; parents: { sha: string }[] }>(
       repository,
       "GET",
       `/repos/${repository}/git/commits/${sha}`,
     );
-    return commit.parents.map((parent) => parent.sha);
+    return { tree: commit.tree.sha, parents: commit.parents.map((parent) => parent.sha) };
   }
 
   /** The status of a workflow run's latest attempt, such as "in_progress" or "completed". */

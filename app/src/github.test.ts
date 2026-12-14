@@ -91,8 +91,15 @@ describe("GitHubApp", () => {
           permissions,
         });
       }
-      if (url.includes("/commits?")) return Response.json([{ sha: "a" }, { sha: "b" }]);
-      if (url.includes("/git/commits/")) return Response.json({ parents: [{ sha: "base" }, { sha: "head" }] });
+      if (url.includes("/commits?")) {
+        return Response.json([
+          { sha: "a", commit: { tree: { sha: "ta" } } },
+          { sha: "b", commit: { tree: { sha: "tb" } } },
+        ]);
+      }
+      if (url.includes("/git/commits/")) {
+        return Response.json({ tree: { sha: "tree" }, parents: [{ sha: "base" }, { sha: "head" }] });
+      }
       if (url.endsWith("/actions/runs/123")) return Response.json({ id: 123, status: "in_progress" });
       if (url.endsWith("/issues/5/comments")) return Response.json({ id: 1234 }, { status: 201 });
       if (url.includes("/statuses/")) return Response.json({}, { status: 201 });
@@ -111,10 +118,13 @@ describe("GitHubApp", () => {
       pull_requests: "write",
       workflows: "write",
     });
-    expect(await app.commitsFrom("oxc-project/oxc", "a".repeat(40), 100)).toEqual(["a", "b"]);
+    expect(await app.commitsFrom("oxc-project/oxc", "a".repeat(40), 100)).toEqual([
+      { sha: "a", tree: "ta" },
+      { sha: "b", tree: "tb" },
+    ]);
     expect(await app.createComment("oxc-project/oxc", 5, "hello")).toBe(1234);
     expect(await app.workflowRunStatus("oxc-project/oxc", "123")).toBe("in_progress");
-    expect(await app.commitParents("oxc-project/oxc", "c".repeat(40))).toEqual(["base", "head"]);
+    expect(await app.commit("oxc-project/oxc", "c".repeat(40))).toEqual({ tree: "tree", parents: ["base", "head"] });
     // Without statuses:write, the status is skipped rather than failing the report.
     expect(await app.setStatus("oxc-project/oxc", "a".repeat(40), status)).toBe(false);
 

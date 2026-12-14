@@ -38,6 +38,9 @@ export const devUploadBodySchema = uploadBodySchema.extend({
   ref: z.string().min(1),
   event: z.string().min(1).default("push"),
   ancestors: z.array(shaSchema).max(100).optional(),
+  /** The measured commit's tree and the base commit's tree, as GitHub would report them. */
+  tree: shaSchema.optional(),
+  base_tree: shaSchema.optional(),
   /** The uploading workflow run. With it, Seabed waits for the run to finish before reporting. */
   run_id: z.string().regex(/^\d+$/).optional(),
 });

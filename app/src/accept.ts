@@ -17,18 +17,23 @@ export async function acceptUpload(input: {
   identity: UploadIdentity;
   body: UploadBody;
   origin: string;
-  /** Development uploads pass ancestry directly instead of asking GitHub. */
+  /** Development uploads pass ancestry and trees directly instead of asking GitHub. */
   ancestors?: string[];
+  trees?: { tree: string | null; baseTree: string | null };
 }): Promise<UploadResult> {
   const { identity, body, origin } = input;
   const existing = await findRun(identity.repository, identity.sha, body.arch);
-  const { baseSha, ancestors } =
+  const { baseSha, ancestors, tree, baseTree } =
     input.ancestors !== undefined
-      ? { baseSha: body.base_sha ?? null, ancestors: input.ancestors }
-      : // Later shards of the same commit reuse the ancestry the first shard fetched.
+      ? {
+          baseSha: body.base_sha ?? null,
+          ancestors: input.ancestors,
+          ...(input.trees ?? { tree: null, baseTree: null }),
+        }
+      : // Later shards of the same commit reuse what the first shard fetched.
         existing !== undefined && existing.ancestors.length > 1
-        ? { baseSha: existing.baseSha, ancestors: existing.ancestors }
-        : await resolveBase(identity.repository, identity.sha, body.base_sha ?? null);
+        ? existing
+        : await resolveCommit(identity.repository, identity.sha, body.base_sha ?? null);
 
   const now = Date.now();
   const run = await upsertRun(
@@ -42,6 +47,8 @@ export async function acceptUpload(input: {
       headSha: body.head_sha ?? null,
       baseSha,
       ancestors,
+      tree,
+      baseTree,
       githubRunId: identity.runId,
       githubRunAttempt: identity.runAttempt,
     },
@@ -59,24 +66,35 @@ export async function acceptUpload(input: {
   };
 }
 
+interface ResolvedCommit {
+  baseSha: string | null;
+  ancestors: string[];
+  tree: string | null;
+  baseTree: string | null;
+}
+
 /**
- * The measured commit's first parent and the base-branch history from it. For a pull request's
- * merge commit, that parent is the base-branch commit GitHub merged into, which can be newer than
- * the event's base. Falls back to the base the upload reported when GitHub can't answer.
+ * The measured commit's tree, its first parent, and the base-branch history from that parent.
+ * For a pull request's merge commit, the first parent is the commit GitHub merged into: the base
+ * branch's tip, which can be newer than the event's base, or for a stacked pull request, the head
+ * of the pull request below. Falls back to the base the upload reported when GitHub can't answer.
  */
-async function resolveBase(
-  repository: string,
-  sha: string,
-  reported: string | null,
-): Promise<{ baseSha: string | null; ancestors: string[] }> {
-  const fallback = { baseSha: reported, ancestors: reported === null ? [] : [reported] };
+async function resolveCommit(repository: string, sha: string, reported: string | null): Promise<ResolvedCommit> {
+  const fallback = { baseSha: reported, ancestors: reported === null ? [] : [reported], tree: null, baseTree: null };
   const github = gitHubApp();
   if (github === null) return fallback;
   try {
-    const [baseSha] = await github.commitParents(repository, sha);
-    if (baseSha === undefined) return { baseSha: null, ancestors: [] };
+    const measured = await github.commit(repository, sha);
+    const [baseSha] = measured.parents;
+    if (baseSha === undefined) return { baseSha: null, ancestors: [], tree: measured.tree, baseTree: null };
     const commits = await github.commitsFrom(repository, baseSha, MAX_ANCESTORS);
-    return { baseSha, ancestors: commits[0] === baseSha ? commits : [baseSha] };
+    if (commits[0]?.sha !== baseSha) return { ...fallback, baseSha, ancestors: [baseSha], tree: measured.tree };
+    return {
+      baseSha,
+      ancestors: commits.map((commit) => commit.sha),
+      tree: measured.tree,
+      baseTree: commits[0].tree,
+    };
   } catch (error) {
     logger.warn("seabed.ancestors.failed", { repository, sha, error: String(error) });
     return fallback;

@@ -1,5 +1,5 @@
 import { measurements, prComments, runs } from "@schema";
-import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, or, sql } from "void/db";
+import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql } from "void/db";
 import { compare, pickBaselines, type BaselineCandidate, type Comparison, type Summary } from "./compare";
 import { DEFAULT_BRANCH_REF, type Arch } from "./constants";
 
@@ -88,22 +88,35 @@ async function headMeasurements(runId: number): Promise<Map<string, number>> {
   return new Map(rows.map((row) => [row.benchmark, row.instructions]));
 }
 
-/** The nearest ancestor's measurement for each benchmark, found in one query. */
+/**
+ * The nearest ancestor's measurement for each benchmark, found in one query. The base commit also
+ * matches runs that measured its tree under another commit, such as the merge commit of the
+ * pull request below a stacked pull request.
+ */
 async function baselineCandidates(run: Run): Promise<BaselineCandidate[]> {
   if (run.ancestors.length === 0) return [];
   // One JSON parameter instead of an IN list keeps the query under D1's parameter limit.
   return db.all<BaselineCandidate>(sql`
-    WITH candidates AS (
-      SELECT
-        m.benchmark AS benchmark,
-        m.instructions AS instructions,
-        r.sha AS sha,
-        CAST(a.key AS INTEGER) AS depth,
-        ROW_NUMBER() OVER (PARTITION BY m.benchmark ORDER BY a.key) AS position
+    WITH sources AS (
+      SELECT r.id AS run_id, r.sha AS sha, CAST(a.key AS INTEGER) AS depth, 0 AS by_tree
       FROM json_each(${JSON.stringify(run.ancestors)}) AS a
       JOIN runs AS r
         ON r.sha = a.value AND r.repository = ${run.repository} AND r.arch = ${run.arch} AND r.id <> ${run.id}
-      JOIN measurements AS m ON m.run_id = r.id
+      UNION ALL
+      SELECT r.id, ${run.ancestors[0]}, 0, 1
+      FROM runs AS r
+      WHERE r.tree = ${run.baseTree} AND r.repository = ${run.repository} AND r.arch = ${run.arch}
+        AND r.id <> ${run.id}
+    ),
+    candidates AS (
+      SELECT
+        m.benchmark AS benchmark,
+        m.instructions AS instructions,
+        s.sha AS sha,
+        s.depth AS depth,
+        ROW_NUMBER() OVER (PARTITION BY m.benchmark ORDER BY s.depth, s.by_tree, s.run_id DESC) AS position
+      FROM sources AS s
+      JOIN measurements AS m ON m.run_id = s.run_id
     )
     SELECT benchmark, instructions, sha, depth FROM candidates WHERE position = 1
   `);
@@ -125,16 +138,43 @@ export async function latestPullRuns(repository: string, prNumber: number): Prom
 }
 
 /** Pull request runs whose base commit just got its own results, so their reports can refresh. */
-export async function pullRunsWithBase(repository: string, baseSha: string, arch: Arch, since: number): Promise<Run[]> {
+/** Whether `run` measured the code of `dependent`'s base commit. */
+function isBaseOf(run: Pick<Run, "sha" | "tree">) {
+  return run.tree === null ? eq(runs.baseSha, run.sha) : or(eq(runs.baseSha, run.sha), eq(runs.baseTree, run.tree));
+}
+
+/** The latest runs of pull requests, updated since `since`, whose base `run` measured. */
+export async function pullRunsOnBase(run: Run, since: number): Promise<Run[]> {
   const latest = db
     .select({ id: max(runs.id) })
     .from(runs)
-    .where(and(eq(runs.repository, repository), isNotNull(runs.prNumber), gte(runs.updatedAt, since)))
+    .where(and(eq(runs.repository, run.repository), isNotNull(runs.prNumber), gte(runs.updatedAt, since)))
     .groupBy(runs.prNumber, runs.arch);
   return db
     .select()
     .from(runs)
-    .where(and(inArray(runs.id, latest), eq(runs.baseSha, baseSha), eq(runs.arch, arch)));
+    .where(and(inArray(runs.id, latest), eq(runs.arch, run.arch), ne(runs.id, run.id), isBaseOf(run)));
+}
+
+/** Whether a run that measured `run`'s base started waiting for its workflow after `since`. */
+export async function baseIsAwaiting(run: Run, since: number): Promise<boolean> {
+  if (run.baseSha === null) return false;
+  const base =
+    run.baseTree === null ? eq(runs.sha, run.baseSha) : or(eq(runs.sha, run.baseSha), eq(runs.tree, run.baseTree));
+  const [row] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.repository, run.repository),
+        eq(runs.arch, run.arch),
+        ne(runs.id, run.id),
+        gte(runs.awaitingSince, since),
+        base,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 export async function listRepositories() {

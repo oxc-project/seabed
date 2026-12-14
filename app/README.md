@@ -11,18 +11,22 @@ compares each pull request with its base, and reports the result on the pull req
    GitHub Actions OIDC token. Seabed verifies it and takes the repository, commit, and ref only
    from its signed claims. `SEABED_ALLOWED_OWNERS` lists the owners that may upload.
 2. Seabed stores up to 100 commits of the base branch's history with the run, starting at the
-   measured commit's first parent. For a pull request, that's the base-branch commit GitHub merged
-   it into, which can be newer than the event's base commit.
+   measured commit's first parent: the commit GitHub merged the pull request into. That's the base
+   branch's tip, which can be newer than the event's base commit, or for a stacked pull request, the
+   head of the pull request below it.
 3. Each benchmark's baseline is its count at the nearest of those commits that has one. Commits
    that skipped benchmarks, and jobs that measured only some benchmarks, don't break the comparison.
+   The base commit also matches runs that measured the same tree under another commit. A stacked
+   pull request's base is never measured itself, but once the stack is rebased, the merge commit of
+   the pull request below has the same tree, so each pull request compares with the one below it.
 4. A change beyond 1% (`THRESHOLD` in `src/compare.ts`) counts as a regression or improvement.
    Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
    listed as not measured.
 5. Each upload refreshes the run's summary right away. The report waits until the workflow run that
    uploaded it finishes: a queue consumer (`queues/report.ts`) checks the run's status every 30
    seconds. Then it updates one comment on the pull request and sets a `seabed/<arch>` status on
-   its head commit. When a baseline arrives after a pull request's run, the pull request's report
-   refreshes too.
+   its head commit. A pull request whose base is still being measured waits for that run too. When a
+   baseline arrives after a pull request's run, the pull request's report refreshes.
 
 Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Because
 the report waits for the workflow run, a workflow whose jobs each upload part of a run updates the
@@ -57,7 +61,8 @@ curl -X POST http://localhost:5173/api/v1/dev-uploads -H 'Content-Type: applicat
 ```
 
 Upload a pull request run with `"ref": "refs/pull/1/merge"`, a `base_sha`, and `"ancestors"`
-listing base-branch commits newest first. Add a `"run_id"` to wait for that workflow run before
+listing base-branch commits newest first. Add `"tree"` and `"base_tree"` to match a stacked pull
+request's base by tree, as GitHub's commit data does. Add a `"run_id"` to wait for that workflow run before
 reporting, as uploads from GitHub Actions do; `GITHUB_API_URL` can point at a local stand-in that
 answers `GET /repos/<owner>/<repo>/actions/runs/<run_id>`. The route is excluded from production
 builds.
