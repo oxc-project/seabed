@@ -16,10 +16,10 @@ fi
 
 machine=$(uname -m)
 if ! command -v seabed-inscount > /dev/null; then
-    version=v0.2.0
+    version=v0.3.0
     case "$machine" in
-        x86_64) arch=amd64 sha256=765afb7545ba5945f905ba4cda4b101b767864f706b5bc913faee4c765e5fa61 ;;
-        aarch64) arch=arm64 sha256=4ba5cd1767d2350bc8c0ddc5ad4f93742e4ddba08f65c08f5f9cd290a7ea3fe7 ;;
+        x86_64) arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
+        aarch64) arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
         *)
             echo "::error::seabed-inscount doesn't support $machine." >&2
             exit 1
