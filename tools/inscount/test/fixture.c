@@ -30,6 +30,33 @@ work(void *arg)
     return NULL;
 }
 
+/* Issues a Valgrind client request the way valgrind.h does. */
+static void
+client_request(unsigned long request)
+{
+    volatile unsigned long args[6] = { request, 0, 0, 0, 0, 0 };
+    unsigned long result = 0;
+#if defined(__x86_64__)
+    __asm__ volatile("rolq $3, %%rdi\n\trolq $13, %%rdi\n\t"
+                     "rolq $61, %%rdi\n\trolq $51, %%rdi\n\t"
+                     "xchgq %%rbx, %%rbx"
+                     : "=d"(result)
+                     : "a"(&args[0]), "0"(result)
+                     : "cc", "memory");
+#elif defined(__aarch64__)
+    __asm__ volatile("mov x3, %1\n\t"
+                     "mov x4, %2\n\t"
+                     "ror x12, x12, #3\n\tror x12, x12, #13\n\t"
+                     "ror x12, x12, #51\n\tror x12, x12, #61\n\t"
+                     "orr x10, x10, x10\n\t"
+                     "mov %0, x3"
+                     : "=r"(result)
+                     : "r"(result), "r"(&args[0])
+                     : "cc", "memory", "x3", "x4");
+#endif
+    (void)result;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -47,6 +74,22 @@ main(int argc, char **argv)
         uint64_t spins = 1 + byte + (((uintptr_t)heap >> 4) & 0xff) + (((uintptr_t)&byte >> 4) & 0xff);
         free(heap);
         work(&spins);
+        puts("fixture complete");
+        return 0;
+    }
+
+    /* Spins before, inside, and after a section marked the way callgrind's
+     * CALLGRIND_START_INSTRUMENTATION and CALLGRIND_STOP_INSTRUMENTATION mark it. */
+    if (argc == 4 && strcmp(argv[1], "marked") == 0) {
+        uint64_t outside = strtoull(argv[2], NULL, 10);
+        uint64_t inside = strtoull(argv[3], NULL, 10);
+        if (outside == 0 || inside == 0)
+            return 2;
+        work(&outside);
+        client_request(0x43540004);
+        work(&inside);
+        client_request(0x43540005);
+        work(&outside);
         puts("fixture complete");
         return 0;
     }

@@ -23,7 +23,7 @@ measure() {
     [[ $(cat stdout.log) == "fixture complete" ]] || return 1
     local count
     count=$(sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' stderr.log)
-    if [[ ! $count =~ ^[0-9]+$ || $count == 0 ]]; then
+    if [[ ! $count =~ ^[0-9]+$ || $count == 0 ]] || ! grep -qx 'seabed.sections=0' stderr.log; then
         cat stderr.log >&2
         return 1
     fi
@@ -63,6 +63,32 @@ if [[ ! $first =~ ^[0-9]+$ || $first != "$second" ]]; then
     exit 1
 fi
 printf 'random fixture=%s on both runs\n' "$first"
+
+# Once a program marks a measured section, only that section counts.
+marked_count() {
+    "$tool" -- ./fixture marked "$1" "$2" > stdout.log 2> stderr.log || {
+        cat stderr.log >&2
+        return 1
+    }
+    [[ $(cat stdout.log) == "fixture complete" ]] || return 1
+    if ! grep -qx 'seabed.sections=1' stderr.log; then
+        cat stderr.log >&2
+        return 1
+    fi
+    sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' stderr.log
+}
+marked=$(marked_count 1000 200000)
+more_outside=$(marked_count 50000 200000)
+more_inside=$(marked_count 1000 200010)
+# The section spins 200,000 times at two instructions each, plus a few instructions around it.
+if [[ ! $marked =~ ^[0-9]+$ ]] || ((marked != more_outside || more_inside - marked != 20 ||
+    marked < 400000 || marked > 400100)); then
+    printf 'marked fixture counted %s, %s with more spins outside, and %s with 10 more inside\n' \
+        "$marked" "$more_outside" "$more_inside" >&2
+    exit 1
+fi
+printf 'marked fixture=%s, counting only its measured section\n' "$marked"
+benchmarks+=("\"fixture/marked\":$marked")
 
 status=0
 "$tool" -- ./fixture fail > stdout.log 2> stderr.log || status=$?

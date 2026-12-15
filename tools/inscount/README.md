@@ -20,6 +20,19 @@ The target's output goes to its normal streams. On a successful run, read the on
 as a failed measurement. The count measures executed instructions. Wall time depends on
 other factors, including memory access latency.
 
+## Measured sections
+
+A program can limit the count to the code it measures. It marks that code with callgrind's
+`CALLGRIND_START_INSTRUMENTATION` and `CALLGRIND_STOP_INSTRUMENTATION` client requests, the same
+way it would for `valgrind --tool=callgrind --instr-atstart=no`. For example, the
+[criterion2](https://github.com/Boshen/criterion2.rs) `callgrind` feature marks each benchmark's
+routine.
+
+Once a program issues these requests, the count covers only the instructions a thread executes
+between its own start and stop requests. A section that's still open when its thread exits ends
+there. stderr also reports `seabed.sections=<decimal>`, the number of sections counted. Without
+requests, it's `seabed.sections=0` and the count covers the whole process.
+
 ## GitHub Actions
 
 Download the published archive for the runner, confirm its checksum, and add it to the
@@ -30,7 +43,7 @@ GitHub-hosted Ubuntu 24.04 runners.
 - name: Install Seabed inscount
   shell: bash
   run: |
-    version=v0.2.0
+    version=v0.3.0
     case "$(uname -m)" in
       x86_64) arch=amd64 ;;
       aarch64) arch=arm64 ;;
