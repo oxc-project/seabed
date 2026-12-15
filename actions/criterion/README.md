@@ -15,15 +15,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build benchmark
+      - name: Build benchmarks
         id: build
         run: |
-          bench=$(cargo build --release --bench parser --features criterion2/callgrind --message-format=json \
+          benches=$(cargo build --release --benches --features criterion2/callgrind --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["bench"]) | .executable')
-          echo "bench=$bench" >> "$GITHUB_OUTPUT"
+          [[ -n $benches ]]
+          { echo 'benches<<EOF'; echo "$benches"; echo 'EOF'; } >> "$GITHUB_OUTPUT"
       - uses: oxc-project/seabed/actions/criterion@<commit-sha>
         with:
-          benchmarks: ${{ steps.build.outputs.bench }}
+          benchmarks: ${{ steps.build.outputs.benches }}
 ```
 
 How it counts:
@@ -38,6 +39,9 @@ How it counts:
 - Without that feature, the count covers the whole process: criterion's startup, loading inputs, the
   setup, and the iteration. It's the same on every run of the same code, but changes to setup code
   show up in every benchmark that shares it. The action warns when it counts a whole process.
+- A count covers only the thread that runs the routine. A routine that hands its work to other
+  threads, such as a rayon pool, would count little more than the handoff, so leave it out with
+  `exclude`.
 - inscount keeps random seeds and addresses fixed, so code that seeds hash tables randomly or hashes
   pointers counts the same on every run.
 - Benchmark names are criterion's ids, such as `parser/react.development.js`.
@@ -51,6 +55,7 @@ How it counts:
 | `benchmarks` | required                      | Criterion bench executables, one per line.                           |
 | `url`        | `https://oxc-seabed.void.app` | The Seabed app to upload to.                                         |
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
+| `exclude`    |                               | Skip benchmarks whose names match this extended regular expression.  |
 
 The `url` output links to the full report.
 

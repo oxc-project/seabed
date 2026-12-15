@@ -3,6 +3,7 @@ set -euo pipefail
 
 benchmarks=${SEABED_BENCHMARKS:?pass the benchmarks input}
 repeat=${SEABED_REPEAT:-1}
+exclude=${SEABED_EXCLUDE:-}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
 
 # upload.sh checks too, but checking first skips forks and missing permissions before counting.
@@ -12,6 +13,16 @@ seabed_require_oidc
 if [[ ! $repeat =~ ^[1-9][0-9]*$ ]]; then
     echo "::error::repeat must be a positive integer, not '$repeat'." >&2
     exit 1
+fi
+
+# grep exits with 2 on an invalid pattern, and with 1 when nothing matches.
+if [[ -n $exclude ]]; then
+    status=0
+    grep -qE -- "$exclude" <<< "" 2> /dev/null || status=$?
+    if ((status > 1)); then
+        echo "::error::exclude isn't a valid extended regular expression: '$exclude'." >&2
+        exit 1
+    fi
 fi
 
 machine=$(uname -m)
@@ -41,6 +52,8 @@ counts=$(mktemp)
 trap 'rm -f -- "$out" "$err" "$counts"' EXIT
 # Benchmarks that don't mark their routine, so their counts cover the whole process.
 unmarked=0
+# Benchmarks that match `exclude`.
+excluded=0
 
 # Sets `count` to the instructions one run of the named benchmark executes, and `sections` to the
 # number of measured sections it marked.
@@ -89,6 +102,17 @@ while IFS= read -r exe; do
         echo "::error::$exe lists no benchmarks." >&2
         exit 1
     fi
+    if [[ -n $exclude ]]; then
+        skipped=$(grep -E -- "$exclude" <<< "$names" || true)
+        names=$(grep -Ev -- "$exclude" <<< "$names" || true)
+        if [[ -n $skipped ]]; then
+            while IFS= read -r name; do
+                excluded=$((excluded + 1))
+                echo "$name: excluded"
+            done <<< "$skipped"
+        fi
+        [[ -n $names ]] || continue
+    fi
 
     while IFS= read -r name; do
         echo "::group::$name"
@@ -117,6 +141,15 @@ done <<< "$benchmarks"
 duplicates=$(cut -f1 -- "$counts" | sort | uniq -d)
 if [[ -n $duplicates ]]; then
     echo "::error::Benchmarks listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
+    exit 1
+fi
+
+if [[ -n $exclude ]] && ((excluded == 0)); then
+    echo "::warning::exclude matched no benchmarks: '$exclude'." >&2
+fi
+
+if [[ ! -s $counts ]]; then
+    echo "::error::exclude skipped every benchmark, so there is nothing to upload." >&2
     exit 1
 fi
 

@@ -11,6 +11,9 @@ inputs:
   repeat:
     description: Count each benchmark this many times and fail if the counts differ.
     default: "1"
+  exclude:
+    description: Skip benchmarks whose names match this extended regular expression.
+    default: ""
 
 outputs:
   url:
@@ -26,4 +29,5 @@ runs:
         SEABED_BENCHMARKS: ${{ inputs.benchmarks }}
         SEABED_URL: ${{ inputs.url }}
         SEABED_REPEAT: ${{ inputs.repeat }}
+        SEABED_EXCLUDE: ${{ inputs.exclude }}
       run: bash "$GITHUB_ACTION_PATH/count.sh"
