@@ -39,8 +39,11 @@ out=$(mktemp)
 err=$(mktemp)
 counts=$(mktemp)
 trap 'rm -f -- "$out" "$err" "$counts"' EXIT
+# Benchmarks that don't mark their routine, so their counts cover the whole process.
+unmarked=0
 
-# Sets `count` to the instructions one run of the named benchmark executes.
+# Sets `count` to the instructions one run of the named benchmark executes, and `sections` to the
+# number of measured sections it marked.
 measure() {
     local exe=$1 name=$2
     if ! seabed-inscount -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
@@ -57,6 +60,7 @@ measure() {
         exit 1
     fi
     count=$(sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' "$err")
+    sections=$(sed -n 's/^seabed\.sections=\([0-9][0-9]*\)$/\1/p' "$err")
     if [[ ! $count =~ ^[0-9]+$ ]]; then
         echo "::endgroup::"
         echo "::error::seabed-inscount didn't report a count for $name." >&2
@@ -100,7 +104,12 @@ while IFS= read -r exe; do
             fi
         done
         echo "::endgroup::"
-        echo "$name: $first instructions"
+        if [[ ${sections:-0} == 0 ]]; then
+            unmarked=$((unmarked + 1))
+            echo "$name: $first instructions in the whole process"
+        else
+            echo "$name: $first instructions in its routine"
+        fi
         printf '%s\t%s\n' "$name" "$first" >> "$counts"
     done <<< "$names"
 done <<< "$benchmarks"
@@ -109,6 +118,10 @@ duplicates=$(cut -f1 -- "$counts" | sort | uniq -d)
 if [[ -n $duplicates ]]; then
     echo "::error::Benchmarks listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
     exit 1
+fi
+
+if ((unmarked > 0)); then
+    echo "::warning::$unmarked benchmarks counted their whole process, setup included. Build them with criterion2's callgrind feature to count only each routine." >&2
 fi
 
 results="$temp/seabed-criterion.json"

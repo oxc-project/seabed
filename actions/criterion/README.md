@@ -18,7 +18,7 @@ jobs:
       - name: Build benchmark
         id: build
         run: |
-          bench=$(cargo build --release --bench parser --message-format=json \
+          bench=$(cargo build --release --bench parser --features criterion2/callgrind --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["bench"]) | .executable')
           echo "bench=$bench" >> "$GITHUB_OUTPUT"
       - uses: oxc-project/seabed/actions/criterion@<commit-sha>
@@ -31,9 +31,13 @@ How it counts:
 - `--list` names each executable's benchmarks. Listing happens before any count, so inputs that a
   benchmark downloads or caches on first use stay out of the counts.
 - Each benchmark runs in its own process with `--test --exact <name>`, which runs its setup and one
-  iteration. The count covers that whole process: criterion's startup, loading inputs, the setup,
-  and the iteration. It's larger than the iteration alone, but the same on every run of the same
-  code.
+  iteration.
+- With criterion2's `callgrind` feature, each benchmark marks its routine, and the count covers one
+  iteration of the routine alone. Enable it on the build, for example with
+  `--features criterion2/callgrind` when criterion2 is a direct dependency.
+- Without that feature, the count covers the whole process: criterion's startup, loading inputs, the
+  setup, and the iteration. It's the same on every run of the same code, but changes to setup code
+  show up in every benchmark that shares it. The action warns when it counts a whole process.
 - inscount keeps random seeds and addresses fixed, so code that seeds hash tables randomly or hashes
   pointers counts the same on every run.
 - Benchmark names are criterion's ids, such as `parser/react.development.js`.
