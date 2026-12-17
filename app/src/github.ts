@@ -176,6 +176,42 @@ export class GitHubApp {
     return true;
   }
 
+  /**
+   * Whether the user belongs to the organization, publicly or privately. Needs the app's
+   * "Members: read" organization permission; fails when the app lacks it.
+   */
+  async isOrgMember(org: string, login: string): Promise<boolean> {
+    const token = await this.orgMembersToken(org);
+    try {
+      await this.call("GET", `/orgs/${org}/members/${encodeURIComponent(login)}`, `token ${token}`);
+      return true;
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 404) return false;
+      throw error;
+    }
+  }
+
+  private async orgMembersToken(org: string): Promise<string> {
+    const key = `org:${org}`;
+    const cached = this.tokens.get(key);
+    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached.token;
+
+    const jwt = `Bearer ${await this.appJwt()}`;
+    const installation = await this.call<{ id: number }>("GET", `/orgs/${org}/installation`, jwt);
+    const created = await this.call<{ token: string; expires_at: string }>(
+      "POST",
+      `/app/installations/${installation.id}/access_tokens`,
+      jwt,
+      { permissions: { members: "read" } },
+    );
+    this.tokens.set(key, {
+      token: created.token,
+      expiresAt: Date.parse(created.expires_at),
+      permissions: { members: "read" },
+    });
+    return created.token;
+  }
+
   private async request<T = unknown>(repository: string, method: string, path: string, body?: unknown): Promise<T> {
     const { token } = await this.installationToken(repository);
     return this.call<T>(method, path, `token ${token}`, body);

@@ -83,6 +83,8 @@ describe("GitHubApp", () => {
         body: init?.body as string | undefined,
       });
       if (url.endsWith("/repos/oxc-project/oxc/installation")) return Response.json({ id: 99, permissions: granted });
+      if (url.endsWith("/orgs/oxc-project/installation")) return Response.json({ id: 99, permissions: granted });
+      if (url.endsWith("/orgs/oxc-project/members/octocat")) return new Response(null, { status: 204 });
       if (url.endsWith("/app/installations/99/access_tokens")) {
         const { permissions } = JSON.parse(init?.body as string) as { permissions: Record<string, string> };
         return Response.json({
@@ -142,6 +144,16 @@ describe("GitHubApp", () => {
     expect(comment).toMatchObject({ method: "POST", authorization: "token ghs_test", body: '{"body":"hello"}' });
     // The installation token is reused, and no status was posted.
     expect(calls).toHaveLength(6);
+  });
+
+  it("checks organization membership with a members-only token", async () => {
+    const { app, calls } = stubGitHub({ members: "read" });
+    expect(await app.isOrgMember("oxc-project", "octocat")).toBe(true);
+    expect(await app.isOrgMember("oxc-project", "stranger")).toBe(false);
+    expect(JSON.parse(calls[1].body!)).toEqual({ permissions: { members: "read" } });
+    expect(calls[2]).toMatchObject({ authorization: "token ghs_test" });
+    // The organization token is reused for the second check.
+    expect(calls).toHaveLength(4);
   });
 
   it("sets commit statuses when the app may", async () => {

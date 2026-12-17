@@ -28,6 +28,11 @@ compares each pull request with its base, and reports the result on the pull req
    its head commit. A pull request whose base is still being measured waits for that run too. When a
    baseline arrives after a pull request's run, the pull request's report refreshes.
 
+Pages and the read API need a GitHub sign-in (`auth.ts`, `middleware/01.access.ts`). Only members
+of an organization in `SEABED_ALLOWED_OWNERS` can sign in: Seabed asks GitHub, as the app, whether
+the user belongs to one of them. A member who leaves keeps access until their session ends, at most
+a day later. Uploads keep their OIDC authentication and don't need a sign-in.
+
 Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Because
 the report waits for the workflow run, a workflow whose jobs each upload part of a run updates the
 pull request once, with whatever those jobs uploaded. If Seabed can't read the workflow run, or it
@@ -44,7 +49,9 @@ pnpm dev
 
 `vp dev` applies migrations to a local D1 database. Without GitHub App credentials, Seabed skips
 pull request reporting, doesn't wait for workflow runs, and uses only the base commit as the
-baseline.
+baseline. Without `AUTH_GITHUB_CLIENT_ID` in `.env`, the dev server also skips sign-in. To try
+sign-in locally, add the app's OAuth credentials to `.env` and the callback URL
+`http://localhost:5173/api/auth/callback/github` to the app.
 
 In development, `POST /api/v1/dev-uploads` accepts the claims that an OIDC token would carry,
 plus the base-branch history:
@@ -120,6 +127,10 @@ One-time setup:
    - Commit statuses: read and write, for the `seabed/<arch>` statuses. Without it, Seabed only
      comments.
 
+   And this organization permission:
+   - Members: read, to check that whoever signs in belongs to the organization. Without it,
+     nobody can sign in.
+
    Each installation token Seabed creates is limited to one repository and these permissions. The
    private key still carries all of the app's access, so generate one just for Seabed on the app's
    settings page, where it can be revoked on its own, and store it with the app ID:
@@ -129,5 +140,15 @@ One-time setup:
    pnpm void secret put GITHUB_APP_PRIVATE_KEY < path/to/downloaded-key.pem
    ```
 
-3. Set the `SEABED_URL` repository variable to `https://oxc-seabed.void.app` so the inscount
+3. Sign-in uses the same app's OAuth credentials. On the app's settings page, add the callback URL
+   `https://oxc-seabed.void.app/api/auth/callback/github`, generate a client secret, and store both:
+
+   ```sh
+   pnpm void secret put AUTH_GITHUB_CLIENT_ID=<the app's client ID>
+   pnpm void secret put AUTH_GITHUB_CLIENT_SECRET   # paste the client secret when asked
+   ```
+
+   Without them, nobody can sign in, but uploads keep working.
+
+4. Set the `SEABED_URL` repository variable to `https://oxc-seabed.void.app` so the inscount
    workflow uploads its smoke-test counts.
