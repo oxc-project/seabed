@@ -114,6 +114,9 @@ struct _CommandLineOptions {
 
   /* Instrument options */
   Bool instrument_atstart;  /* Instrument at start? */
+  /* Seabed: instrument from the start, but once the client marks a section
+     with START_INSTRUMENTATION, count only its marked sections. */
+  Bool seabed_sections;
   Bool simulate_cache;      /* Call into cache simulator ? */
   Bool simulate_branch;     /* Call into branch prediction simulator ? */
 
@@ -790,6 +793,8 @@ extern EventMapping* CLG_(dumpmap);
 /* Function active counter array, indexed by function number */
 extern UInt* CLG_(fn_active_array);
 extern Bool CLG_(instrument_state);
+/* Seabed: how many sections the client marked under --seabed-sections. */
+extern UInt CLG_(seabed_sections_seen);
  /* min of L1 and LL cache line sizes */
 extern Int CLG_(min_line_size);
 extern call_stack CLG_(current_call_stack);
