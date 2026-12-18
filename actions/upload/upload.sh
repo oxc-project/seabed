@@ -25,12 +25,22 @@ if ! jq -e '.benchmarks | type == "object" and length > 0' "$results" > /dev/nul
     exit 1
 fi
 
+# The input wins over the file's "metric"; counts are instructions unless either says otherwise.
+metric=${SEABED_METRIC:-$(jq -r '.metric // "instructions"' "$results")}
+case "$metric" in
+    instructions | cycles) ;;
+    *)
+        echo "::error::metric must be instructions or cycles, not '$metric'." >&2
+        exit 1
+        ;;
+esac
+
 seabed_token
 
 # The base is the pull request's base commit, or the previous tip for a push.
-payload=$(jq -cn --arg arch "$arch" --slurpfile event "$event" --slurpfile results "$results" '
+payload=$(jq -cn --arg arch "$arch" --arg metric "$metric" --slurpfile event "$event" --slurpfile results "$results" '
     ($event[0]) as $e
-    | {arch: $arch, benchmarks: $results[0].benchmarks}
+    | {arch: $arch, metric: $metric, benchmarks: $results[0].benchmarks}
     + (if $e.pull_request.head.sha then {head_sha: $e.pull_request.head.sha} else {} end)
     + (($e.pull_request.base.sha // $e.before // "") as $base
         | if ($base | test("^[0-9a-f]{40}$")) and ($base | test("^0+$") | not)
