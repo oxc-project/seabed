@@ -54,18 +54,13 @@ for workers in 0 4; do
     benchmarks+=("\"fixture/workers=$workers\":$baseline")
 done
 
-# Random bytes, heap and stack addresses, and the environment's size must not change the count.
+# Random bytes and heap and stack addresses must not change the count.
 measure random
 first=$cycles
 measure random
 second=$cycles
-export SEABED_SMOKE_PADDING
-SEABED_SMOKE_PADDING=$(printf '%04096d' 0)
-measure random
-unset SEABED_SMOKE_PADDING
-padded=$cycles
-if ((first != second)) || ((first != padded)); then
-    printf 'random fixture counted %s, %s, and %s with a larger environment\n' "$first" "$second" "$padded" >&2
+if ((first != second)); then
+    printf 'random fixture counted %s, then %s\n' "$first" "$second" >&2
     exit 1
 fi
 printf 'random fixture=%s on every run\n' "$first"
@@ -80,12 +75,19 @@ more_outside=$cycles
 measure marked 1000 200010
 more_inside=$cycles
 more_inside_instructions=$instructions
+# The dynamic loader and libc walk the whole environment, so a larger one adds work to the process,
+# but it mustn't move the stack under a measured section.
+export SEABED_SMOKE_PADDING
+SEABED_SMOKE_PADDING=$(printf '%04096d' 0)
+measure marked 1000 200000
+unset SEABED_SMOKE_PADDING
+padded=$cycles
 # The section spins 200,000 times at two instructions each, plus a few instructions around it.
-if ((marked != more_outside || more_inside <= marked ||
+if ((marked != more_outside)) || ((marked != padded)) || ((more_inside <= marked ||
     more_inside_instructions - marked_instructions != 20 ||
     marked_instructions < 400000 || marked_instructions > 400100)); then
-    printf 'marked fixture counted %s cycles (%s instructions), %s with more spins outside, and %s (%s) with 10 more inside\n' \
-        "$marked" "$marked_instructions" "$more_outside" "$more_inside" "$more_inside_instructions" >&2
+    printf 'marked fixture counted %s cycles (%s instructions), %s with more spins outside, %s with a larger environment, and %s (%s) with 10 more inside\n' \
+        "$marked" "$marked_instructions" "$more_outside" "$padded" "$more_inside" "$more_inside_instructions" >&2
     exit 1
 fi
 printf 'marked fixture=%s cycles, counting only its measured section\n' "$marked"
