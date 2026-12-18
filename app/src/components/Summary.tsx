@@ -1,9 +1,31 @@
-import type { Summary } from "../compare";
+import type { Summaries, Summary } from "../compare";
+import { METRICS } from "../constants";
+import { METRIC_LABEL } from "../format";
 
 const ICONS = { regressed: "▲", improved: "▼", new: "●", "not-measured": "○", unchanged: "–" } as const;
 
-export function SummaryChips({ summary }: { summary: Summary | null }) {
-  if (summary === null) return <span className="muted">Pending</span>;
+/** Each measured metric's changes. A run that measured only instruction counts shows them unlabeled. */
+export function SummaryChips({ summaries }: { summaries: Summaries | null }) {
+  const measured = METRICS.flatMap((metric) => {
+    const summary = summaries?.[metric];
+    return summary === undefined ? [] : [{ metric, summary }];
+  });
+  if (measured.length === 0) return <span className="muted">Pending</span>;
+  if (measured.length === 1 && measured[0].metric === "instructions")
+    return <MetricChips summary={measured[0].summary} />;
+  return (
+    <span className="chips">
+      {measured.map(({ metric, summary }) => (
+        <span key={metric} className="chips">
+          <span className="muted">{METRIC_LABEL[metric]}:</span>
+          <MetricChips summary={summary} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function MetricChips({ summary }: { summary: Summary }) {
   if (!summary.baselineFound) return <span className="muted">No baseline yet</span>;
   const chips = [
     { key: "regressed", count: summary.regressed, label: "regressed" },

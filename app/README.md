@@ -93,14 +93,21 @@ issued with audience `seabed`:
   "arch": "amd64",
   "head_sha": "<pull request head, optional>",
   "base_sha": "<pull request base or previous tip, optional>",
+  "metric": "instructions",
   "benchmarks": { "parser[checker.ts]": 123456789 }
 }
 ```
 
+`metric` is `instructions` (the default) or `cycles`, for estimated cycles from
+`tools/valgrind`. A run keeps each metric separately and compares it only against the same metric,
+so instruction counts and estimated cycles for one commit can come from separate uploads.
+
 Seabed takes the base from the measured commit's first parent and uses `base_sha` only when it
-can't ask GitHub. It responds with `url`, `summary`, and `markdown`.
-`GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64`
-returns a run's full comparison as JSON.
+can't ask GitHub. It responds with `url`, `metric`, and the uploaded metric's `summary` and
+`markdown`. `GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64&metric=cycles` returns a
+run's full comparison as JSON: `metrics` summarizes each measured metric, and `summary` and `rows`
+describe `metric`, the first measured metric unless `?metric=` picks one. Each row's baseline count
+is `base.value`.
 
 ## Deploy
 

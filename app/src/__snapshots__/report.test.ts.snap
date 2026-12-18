@@ -1,5 +1,97 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`cycles > renders a section for each metric 1`] = `
+"<!-- seabed-report -->
+## Seabed instruction counts and estimated cycles
+
+**Merging #123 will regress 1 benchmark and improve 1.**
+
+### amd64
+
+Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).
+
+#### Instructions
+
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Geometric mean: -5.13% across 2 benchmarks.
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`linter\` | 1,000 | 900 | **-10.00%** |
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser\` | 1,000 | 1,000 | ±0.00% |
+
+</details>
+
+[View the full instruction counts](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64)
+
+#### Estimated cycles
+
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Geometric mean: +3.51% across 2 benchmarks.
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser\` | 1,400 | 1,500 | **+7.14%** |
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`linter\` | 1,400 | 1,400 | ±0.00% |
+
+</details>
+
+[View the full estimated cycles](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64&metric=cycles)
+
+### arm64
+
+Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).
+
+#### Instructions
+
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Geometric mean: -5.13% across 2 benchmarks.
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`linter\` | 1,000 | 900 | **-10.00%** |
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser\` | 1,000 | 1,000 | ±0.00% |
+
+</details>
+
+[View the full instruction counts](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=arm64)
+
+#### Estimated cycles
+
+Baseline: [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
+Geometric mean: +3.51% across 2 benchmarks.
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`parser\` | 1,400 | 1,500 | **+7.14%** |
+
+<details><summary>1 unchanged</summary>
+
+| Benchmark | Baseline | Measured | Change |
+| --- | ---: | ---: | ---: |
+| \`linter\` | 1,400 | 1,400 | ±0.00% |
+
+</details>
+
+[View the full estimated cycles](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=arm64&metric=cycles)
+"
+`;
+
 exports[`renderPullComment > renders a section for each architecture 1`] = `
 "<!-- seabed-report -->
 ## Seabed instruction counts

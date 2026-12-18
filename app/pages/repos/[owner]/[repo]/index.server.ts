@@ -1,6 +1,6 @@
 import { defineHandler, defineHead, type InferProps } from "void";
 import type { PageParams } from "void/routes";
-import type { Summary } from "../../../../src/compare";
+import { normalizeSummaries, type Summaries } from "../../../../src/compare";
 import type { Arch } from "../../../../src/constants";
 import { recentMainRuns, recentPullRuns } from "../../../../src/runs";
 
@@ -22,7 +22,11 @@ export const loader = defineHandler(async (c) => {
     const prNumber = run.prNumber!;
     const pull = pulls.get(prNumber) ?? { prNumber, updatedAt: run.updatedAt, headSha: run.headSha, arches: [] };
     pull.updatedAt = Math.max(pull.updatedAt, run.updatedAt);
-    pull.arches.push({ arch: run.arch, sha: run.sha, summary: run.summary });
+    pull.arches.push({
+      arch: run.arch,
+      sha: run.sha,
+      summaries: run.summary === null ? null : normalizeSummaries(run.summary),
+    });
     pulls.set(prNumber, pull);
   }
 
@@ -34,14 +38,19 @@ export const loader = defineHandler(async (c) => {
       ...pull,
       arches: pull.arches.sort((a, b) => a.arch.localeCompare(b.arch)),
     })),
-    mainRuns: mainRuns.map((run) => ({ sha: run.sha, arch: run.arch, createdAt: run.createdAt, summary: run.summary })),
+    mainRuns: mainRuns.map((run) => ({
+      sha: run.sha,
+      arch: run.arch,
+      createdAt: run.createdAt,
+      summaries: run.summary === null ? null : normalizeSummaries(run.summary),
+    })),
   };
 });
 
 interface PullArch {
   arch: Arch;
   sha: string;
-  summary: Summary | null;
+  summaries: Summaries | null;
 }
 
 export const head = defineHead<Props>((_c, props) => ({ title: `${props.repository} · Seabed` }));

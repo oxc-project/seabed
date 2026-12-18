@@ -1,16 +1,12 @@
 import { z } from "zod";
-import { ARCHES, MAX_BENCHMARK_NAME_LENGTH, MAX_BENCHMARKS_PER_UPLOAD } from "./constants";
+import { ARCHES, MAX_BENCHMARK_NAME_LENGTH, MAX_BENCHMARKS_PER_UPLOAD, METRICS } from "./constants";
 
 export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, "Expected a full 40-character commit SHA");
 
-const instructionsSchema = z
-  .number()
-  .int()
-  .positive()
-  .refine(Number.isSafeInteger, "Instruction counts must be safe integers");
+const countSchema = z.number().int().positive().refine(Number.isSafeInteger, "Counts must be safe integers");
 
 export const benchmarksSchema = z
-  .record(z.string().min(1).max(MAX_BENCHMARK_NAME_LENGTH), instructionsSchema)
+  .record(z.string().min(1).max(MAX_BENCHMARK_NAME_LENGTH), countSchema)
   .refine((benchmarks) => Object.keys(benchmarks).length > 0, "Upload at least one benchmark")
   .refine(
     (benchmarks) => Object.keys(benchmarks).length <= MAX_BENCHMARKS_PER_UPLOAD,
@@ -19,6 +15,8 @@ export const benchmarksSchema = z
 
 export const uploadBodySchema = z.object({
   arch: z.enum(ARCHES),
+  /** What the counts measure. Uploads from before metrics existed are instructions. */
+  metric: z.enum(METRICS).default("instructions"),
   /** The pull request's head commit, from the event payload. */
   head_sha: shaSchema.optional(),
   /**

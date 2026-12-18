@@ -1,12 +1,12 @@
 import { Link } from "@void/react";
 import { routeUrl } from "void/routes";
-import { ARCHES } from "../../../../src/constants";
+import { ARCHES, METRICS } from "../../../../src/constants";
 import { HistoryChart } from "../../../../src/components/HistoryChart";
 import { formatTime } from "../../../../src/components/time";
-import { formatChange, formatCount, shortSha } from "../../../../src/format";
+import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, shortSha } from "../../../../src/format";
 import type { Props } from "./benchmark.server";
 
-export default function BenchmarkPage({ owner, repo, repository, name, arch, points, limit }: Props) {
+export default function BenchmarkPage({ owner, repo, repository, name, arch, metric, points, limit }: Props) {
   const newestFirst = points.map((point, index) => ({ point, previous: points[index - 1] })).reverse();
   return (
     <>
@@ -17,7 +17,7 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, poi
         <span className="mono">{name}</span>
       </h1>
       <p className="lede">
-        {arch} instruction counts on main, from the last {limit} pushes with results.
+        {arch} {METRIC_NOUN[metric]} on main, from the last {limit} pushes with results.
       </p>
 
       <nav className="tabs" aria-label="Architecture">
@@ -28,7 +28,7 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, poi
             aria-current={candidate === arch ? "page" : undefined}
             href={routeUrl("/repos/[owner]/[repo]/benchmark", {
               params: { owner, repo },
-              query: { name, arch: candidate },
+              query: { name, arch: candidate, metric },
             })}
           >
             {candidate}
@@ -36,13 +36,31 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, poi
         ))}
       </nav>
 
+      <nav className="tabs" aria-label="Metric">
+        {METRICS.map((candidate) => (
+          <Link
+            key={candidate}
+            className="tab"
+            aria-current={candidate === metric ? "page" : undefined}
+            href={routeUrl("/repos/[owner]/[repo]/benchmark", {
+              params: { owner, repo },
+              query: { name, arch, metric: candidate },
+            })}
+          >
+            {METRIC_LABEL[candidate]}
+          </Link>
+        ))}
+      </nav>
+
       {points.length === 0 ? (
         <div className="card">
-          <p className="empty">No {arch} results for this benchmark from pushes to main yet.</p>
+          <p className="empty">
+            No {arch} {METRIC_NOUN[metric]} for this benchmark from pushes to main yet.
+          </p>
         </div>
       ) : (
         <>
-          <HistoryChart points={points} label={`${name} instruction counts on ${arch}, ${points.length} commits`} />
+          <HistoryChart points={points} label={`${name} ${METRIC_NOUN[metric]} on ${arch}, ${points.length} commits`} />
           <h2>Data</h2>
           <div className="card table-scroll">
             <table>
@@ -50,7 +68,7 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, poi
                 <tr>
                   <th>Commit</th>
                   <th className="num">Uploaded</th>
-                  <th className="num">Instructions</th>
+                  <th className="num">{METRIC_LABEL[metric]}</th>
                   <th className="num">Change</th>
                 </tr>
               </thead>
@@ -62,18 +80,16 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, poi
                         className="mono"
                         href={routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
                           params: { owner, repo, sha: point.sha },
-                          query: { arch },
+                          query: metric === "instructions" ? { arch } : { arch, metric },
                         })}
                       >
                         {shortSha(point.sha)}
                       </Link>
                     </td>
                     <td className="num muted">{formatTime(point.createdAt)}</td>
-                    <td className="num">{formatCount(point.instructions)}</td>
+                    <td className="num">{formatCount(point.value)}</td>
                     <td className="num muted">
-                      {previous === undefined
-                        ? ""
-                        : formatChange((point.instructions - previous.instructions) / previous.instructions)}
+                      {previous === undefined ? "" : formatChange((point.value - previous.value) / previous.value)}
                     </td>
                   </tr>
                 ))}
