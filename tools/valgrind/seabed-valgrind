@@ -9,28 +9,32 @@ fi
 shift
 
 root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
-export VALGRIND_LIB="$root/valgrind/lib"
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
+# Valgrind preloads a library from VALGRIND_LIB through LD_PRELOAD, which splits on spaces, so
+# reach the bundle's libraries through a path without any.
+ln -s -- "$root/valgrind/lib" "$temp/lib"
+export VALGRIND_LIB="$temp/lib"
 
-# Runs the program under callgrind. $1 is yes to count from the start, or no to count only the
-# sections the program marks with CALLGRIND_START_INSTRUMENTATION and CALLGRIND_STOP_INSTRUMENTATION.
-# Valgrind's own messages go to a log, so the program's streams stay its own.
-run() {
-    local atstart=$1
-    shift
-    rm -f -- "$temp/callgrind.out" "$temp/valgrind.log"
-    # Fixed addresses keep code that hashes or aligns on pointers counting the same on every run.
-    # The cache geometry is fixed so counts don't depend on the runner's CPU, and fair scheduling
-    # runs threads in the order they become ready.
-    setarch "$(uname -m)" --addr-no-randomize "$root/valgrind/bin/valgrind" \
-        --tool=callgrind --seabed-deterministic=yes --fair-sched=yes \
-        --instr-atstart="$atstart" --cache-sim=yes \
-        --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 \
-        --separate-threads=no --dump-line=no --compress-strings=no --compress-pos=no \
-        --callgrind-out-file="$temp/callgrind.out" --log-file="$temp/valgrind.log" \
-        -- "$@"
-}
+# Runs the program once under callgrind. --seabed-sections counts the whole run unless the program
+# marks sections with CALLGRIND_START_INSTRUMENTATION and CALLGRIND_STOP_INSTRUMENTATION, and then
+# only those. Valgrind's own messages go to a log, so the program's streams stay its own.
+status=0
+# Fixed addresses keep code that hashes or aligns on pointers counting the same on every run.
+# The cache geometry is fixed so counts don't depend on the runner's CPU, and fair scheduling
+# runs threads in the order they become ready.
+setarch "$(uname -m)" --addr-no-randomize "$root/valgrind/bin/valgrind" \
+    --tool=callgrind --seabed-deterministic=yes --seabed-sections=yes --fair-sched=yes \
+    --cache-sim=yes --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 \
+    --separate-threads=no --dump-line=no --compress-strings=no --compress-pos=no \
+    --callgrind-out-file="$temp/callgrind.out" --log-file="$temp/valgrind.log" \
+    -- "$@" || status=$?
+
+sections=$(sed -n 's/^==[0-9]*== seabed\.sections=\([0-9][0-9]*\)$/\1/p' "$temp/valgrind.log" 2> /dev/null || true)
+if [[ $status != 0 || ! -f $temp/callgrind.out || ! $sections =~ ^[0-9]+$ ]]; then
+    cat -- "$temp/valgrind.log" >&2 2> /dev/null || true
+    exit $((status == 0 ? 1 : status))
+fi
 
 # Prints the named event's total from the callgrind output.
 total() {
@@ -40,20 +44,6 @@ total() {
         END { print (value == "" ? 0 : value) }
     ' "$temp/callgrind.out"
 }
-
-status=0
-run no "$@" || status=$?
-sections=1
-if [[ $status == 0 && -f $temp/callgrind.out && $(total Ir) == 0 ]]; then
-    # The program marked nothing, so count the whole process.
-    sections=0
-    status=0
-    run yes "$@" || status=$?
-fi
-if [[ $status != 0 || ! -f $temp/callgrind.out ]]; then
-    cat -- "$temp/valgrind.log" >&2 2> /dev/null || true
-    exit $((status == 0 ? 1 : status))
-fi
 
 ir=$(total Ir)
 reads=$(total Dr)
