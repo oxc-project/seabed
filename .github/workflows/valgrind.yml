@@ -75,6 +75,8 @@ jobs:
           make -j"$(nproc)" -C tests check > /dev/null
           make -j"$(nproc)" -C callgrind/tests check > /dev/null
           make -j"$(nproc)" -C none/tests check > /dev/null
+          # callgrind/tests/bug497723 profiles one of memcheck's test programs.
+          make -C memcheck/tests bug445235_ada_demangle > /dev/null
           perl tests/vg_regtest callgrind none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest
       # Uploads the smoke test's fixture cycles. Set the SEABED_URL repository variable to enable it.
       - name: Upload to Seabed

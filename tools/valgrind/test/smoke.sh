@@ -41,13 +41,20 @@ benchmarks=()
 for workers in 0 4; do
     measure "$workers" 200000 'argument with spaces'
     baseline=$cycles
+    baseline_instructions=$instructions
     ((sections == 0)) || { echo "workers=$workers reported $sections sections" >&2; exit 1; }
     measure "$workers" 200000 'argument with spaces'
     repeat=$cycles
+    repeat_instructions=$instructions
     measure "$workers" 400000 'argument with spaces'
     larger=$cycles
-    if ((baseline != repeat || larger <= baseline)); then
-        printf 'workers=%s baseline=%s repeat=%s larger=%s\n' "$workers" "$baseline" "$repeat" "$larger" >&2
+    # A single thread repeats exactly. Threads that block resume in real time, so with several,
+    # Valgrind can interleave them a little differently from run to run.
+    drift=$((baseline > repeat ? baseline - repeat : repeat - baseline))
+    allowed=$((workers == 0 ? 0 : baseline / 1000))
+    if ((drift > allowed || larger <= baseline)); then
+        printf 'workers=%s baseline=%s (%s instructions) repeat=%s (%s) larger=%s\n' "$workers" "$baseline" \
+            "$baseline_instructions" "$repeat" "$repeat_instructions" "$larger" >&2
         exit 1
     fi
     printf 'workers=%s cycles=%s, %s with twice the work\n' "$workers" "$baseline" "$larger"
