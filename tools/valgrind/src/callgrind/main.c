@@ -47,6 +47,7 @@
 CommandLineOptions CLG_(clo);
 Statistics CLG_(stat);
 Bool CLG_(instrument_state) = True; /* Instrumentation on ? */
+UInt CLG_(seabed_sections_seen) = 0;
 
 /* thread and signal handler specific */
 exec_state CLG_(current_state);
@@ -1671,6 +1672,16 @@ Bool CLG_(handle_client_request)(ThreadId tid, UWord *args, UWord *ret)
      break;
 
    case VG_USERREQ__START_INSTRUMENTATION:
+     if (CLG_(clo).seabed_sections) {
+        /* Seabed: the client marks what to measure, so drop everything
+           before its first section. Switching off and on again starts the
+           section the way --instr-atstart=no would, with a cold cache. */
+        if (CLG_(seabed_sections_seen) == 0) {
+           CLG_(set_instrument_state)("Seabed first section", False);
+           CLG_(zero_all_cost)(False);
+        }
+        CLG_(seabed_sections_seen)++;
+     }
      CLG_(set_instrument_state)("Client Request", True);
      *ret = 0;                 /* meaningless */
      break;
@@ -1946,6 +1957,11 @@ void finish(void)
   CLG_(forall_threads)(unwind_thread);
 
   CLG_(dump_profile)(0, False);
+
+  /* Seabed: tells seabed-valgrind whether the count covers marked sections
+     or the whole run. */
+  if (CLG_(clo).seabed_sections)
+     VG_(umsg)("seabed.sections=%u\n", CLG_(seabed_sections_seen));
 
   if (VG_(clo_verbosity) == 0) return;
   
