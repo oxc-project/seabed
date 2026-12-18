@@ -57,7 +57,9 @@ The tool runs the program with address randomization off and passes Valgrind
 - The simulated CPU doesn't offer RDRAND or RDSEED, so programs fall back to `getrandom`.
 - The initial stack reserves the same 256 KiB for arguments, environment and auxv, so the
   environment's size doesn't move stack addresses.
-- Threads take turns in a fixed order (`--fair-sched=yes`).
+- Runnable threads take turns in a fixed order (`--fair-sched=yes`). A thread that blocks, as in
+  a futex wait, still wakes in real time, so a multi-threaded program's estimate can move by a
+  few hundredths of a percent between runs. Single-threaded programs repeat exactly.
 
 Entropy from elsewhere, such as the clock, can still change an estimate. So can the environment
 when the whole process is counted: the dynamic loader and libc walk every variable before `main`.
