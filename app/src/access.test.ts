@@ -3,7 +3,13 @@ import { isPublicPath, memberOrgs, memberProfile, safeNext } from "./access";
 
 describe("isPublicPath", () => {
   it("leaves uploads and the sign-in flow open", () => {
-    for (const path of ["/login", "/favicon.svg", "/api/auth/callback/github", "/api/v1/uploads"]) {
+    for (const path of [
+      "/login",
+      "/favicon.svg",
+      "/assets/pages-client-BA8LJRFV.js",
+      "/api/auth/callback/github",
+      "/api/v1/uploads",
+    ]) {
       expect(isPublicPath(path), path).toBe(true);
     }
   });

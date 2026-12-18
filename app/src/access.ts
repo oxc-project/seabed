@@ -8,6 +8,8 @@ export function isPublicPath(path: string): boolean {
   return (
     path === "/login" ||
     path === "/favicon.svg" ||
+    // The built JavaScript and CSS, which the sign-in page itself needs.
+    path.startsWith("/assets/") ||
     path.startsWith("/api/auth/") ||
     // Uploads authenticate with GitHub Actions OIDC tokens.
     path === "/api/v1/uploads" ||
