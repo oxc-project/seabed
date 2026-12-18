@@ -5,7 +5,7 @@ import { formatTime } from "./time";
 export interface HistoryPoint {
   sha: string;
   createdAt: number;
-  instructions: number;
+  value: number;
 }
 
 const WIDTH = 960;
@@ -14,16 +14,16 @@ const PAD = { top: 16, right: 84, bottom: 30, left: 64 };
 const PLOT_W = WIDTH - PAD.left - PAD.right;
 const PLOT_H = HEIGHT - PAD.top - PAD.bottom;
 
-/** One series of instruction counts over main-branch commits, oldest first. */
+/** One series of counts over main-branch commits, oldest first. */
 export function HistoryChart({ points, label }: { points: readonly HistoryPoint[]; label: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [active, setActive] = useState<number | null>(null);
 
-  const values = points.map((point) => point.instructions);
+  const values = points.map((point) => point.value);
   const { min, max, ticks, step } = niceScale(Math.min(...values), Math.max(...values));
   const x = (index: number) => PAD.left + (points.length === 1 ? PLOT_W / 2 : (index / (points.length - 1)) * PLOT_W);
   const y = (value: number) => PAD.top + PLOT_H - ((value - min) / (max - min)) * PLOT_H;
-  const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(point.instructions)}`).join("");
+  const path = points.map((point, index) => `${index === 0 ? "M" : "L"}${x(index)},${y(point.value)}`).join("");
   const last = points.length - 1;
 
   function onPointerMove(event: PointerEvent<SVGRectElement>) {
@@ -63,12 +63,12 @@ export function HistoryChart({ points, label }: { points: readonly HistoryPoint[
           <line className="crosshair" x1={x(active)} x2={x(active)} y1={PAD.top} y2={PAD.top + PLOT_H} />
         )}
         {last > 0 && <path className="series" d={path} />}
-        <circle className="dot" cx={x(last)} cy={y(points[last].instructions)} r={4} />
-        <text className="end-label" x={x(last) + 10} y={y(points[last].instructions)} dominantBaseline="middle">
-          {formatTick(points[last].instructions, step / 10)}
+        <circle className="dot" cx={x(last)} cy={y(points[last].value)} r={4} />
+        <text className="end-label" x={x(last) + 10} y={y(points[last].value)} dominantBaseline="middle">
+          {formatTick(points[last].value, step / 10)}
         </text>
         {point !== null && active !== null && active !== last && (
-          <circle className="dot" cx={x(active)} cy={y(point.instructions)} r={4} />
+          <circle className="dot" cx={x(active)} cy={y(point.value)} r={4} />
         )}
 
         <rect
@@ -91,13 +91,13 @@ export function HistoryChart({ points, label }: { points: readonly HistoryPoint[
               : { left: `${(x(active) / WIDTH) * 100 + 1}%` }
           }
         >
-          <strong>{formatCount(point.instructions)}</strong>
+          <strong>{formatCount(point.value)}</strong>
           <span>
             <span className="mono">{shortSha(point.sha)}</span> · {formatTime(point.createdAt)}
           </span>
           {previous !== null && (
             <span style={{ display: "block" }}>
-              {formatChange((point.instructions - previous.instructions) / previous.instructions)} vs previous
+              {formatChange((point.value - previous.value) / previous.value)} vs previous
             </span>
           )}
         </div>

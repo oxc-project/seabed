@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compare, type Baseline } from "./compare";
+import { compare, type Baseline, type Comparison } from "./compare";
 import { COMMENT_MARKER, commitStatus, headline, renderPullComment, renderRunReport, type ArchReport } from "./report";
 
 const MERGE = "1".repeat(40);
@@ -18,11 +18,20 @@ function report(arch: "amd64" | "arm64", head: Record<string, number>, base: Rec
       prNumber: 123,
       url: `https://oxc-seabed.void.app/oxc-project/oxc/runs/${MERGE}?arch=${arch}`,
     },
-    comparison: compare(new Map(Object.entries(head)), new Map(Object.entries(base))),
+    comparisons: [{ metric: "instructions", comparison: comparisonOf(head, base) }],
   };
 }
 
-const atBase = (instructions: number): Baseline => ({ instructions, sha: BASE, depth: 0 });
+function comparisonOf(head: Record<string, number>, base: Record<string, Baseline>): Comparison {
+  return compare(new Map(Object.entries(head)), new Map(Object.entries(base)));
+}
+
+/** The report's only comparison. */
+function only(archReport: ArchReport): Comparison {
+  return archReport.comparisons[0].comparison;
+}
+
+const atBase = (value: number): Baseline => ({ value, sha: BASE, depth: 0 });
 
 describe("headline", () => {
   it("counts each benchmark once across architectures", () => {
@@ -53,7 +62,7 @@ describe("renderPullComment", () => {
         {
           "parser[checker.ts]": atBase(1_000_000),
           "a|b": atBase(500),
-          gone: { instructions: 9, sha: OLDER, depth: 2 },
+          gone: { value: 9, sha: OLDER, depth: 2 },
         },
       ),
       report("arm64", { "parser[checker.ts]": 990_000 }, { "parser[checker.ts]": atBase(1_000_000) }),
@@ -92,10 +101,12 @@ describe("renderRunReport", () => {
   it("shows the baseline gap for a push", () => {
     const pushReport: ArchReport = {
       run: { ...report("amd64", {}, {}).run, prNumber: null, headSha: null },
-      comparison: compare(
-        new Map([["parser", 100]]),
-        new Map([["parser", { instructions: 100, sha: OLDER, depth: 2 }]]),
-      ),
+      comparisons: [
+        {
+          metric: "instructions",
+          comparison: compare(new Map([["parser", 100]]), new Map([["parser", { value: 100, sha: OLDER, depth: 2 }]])),
+        },
+      ],
     };
     const markdown = renderRunReport(pushReport);
     expect(markdown).toContain("## Seabed instruction counts (amd64)");
@@ -107,15 +118,67 @@ describe("renderRunReport", () => {
 describe("commitStatus", () => {
   it("fails only on regressions", () => {
     const regressed = report("amd64", { parser: 1100, linter: 900 }, { parser: atBase(1000), linter: atBase(1000) });
-    expect(commitStatus(regressed.comparison.summary)).toEqual({
+    expect(commitStatus([{ metric: "instructions", summary: only(regressed).summary }])).toEqual({
       state: "failure",
       description: "1 regressed, 1 improved, geomean -0.50%",
     });
     const quiet = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
-    expect(commitStatus(quiet.comparison.summary)).toEqual({
+    expect(commitStatus([{ metric: "instructions", summary: only(quiet).summary }])).toEqual({
       state: "success",
       description: "No changes over 1%, geomean ±0.00%",
     });
-    expect(commitStatus(report("amd64", { parser: 1 }, {}).comparison.summary).description).toBe("No baseline yet");
+    expect(
+      commitStatus([{ metric: "instructions", summary: only(report("amd64", { parser: 1 }, {})).summary }]).description,
+    ).toBe("No baseline yet");
+  });
+});
+
+describe("cycles", () => {
+  function withCycles(arch: "amd64" | "arm64"): ArchReport {
+    const instructions = report(arch, { parser: 1000, linter: 900 }, { parser: atBase(1000), linter: atBase(1000) });
+    return {
+      ...instructions,
+      comparisons: [
+        ...instructions.comparisons,
+        {
+          metric: "cycles",
+          comparison: comparisonOf({ parser: 1500, linter: 1400 }, { parser: atBase(1400), linter: atBase(1400) }),
+        },
+      ],
+    };
+  }
+
+  it("renders a section for each metric", () => {
+    const comment = renderPullComment(123, [withCycles("amd64"), withCycles("arm64")]);
+    expect(comment).toContain("Seabed instruction counts and estimated cycles");
+    expect(comment).toContain("#### Estimated cycles");
+    expect(comment).toContain("&metric=cycles");
+    expect(comment).toMatchSnapshot();
+  });
+
+  it("counts a benchmark once when several metrics changed", () => {
+    expect(headline([withCycles("amd64")], 123)).toBe("Merging #123 will regress 1 benchmark and improve 1.");
+  });
+
+  it("titles a run that measured only cycles", () => {
+    const run = report("amd64", {}, {}).run;
+    const markdown = renderRunReport({
+      run,
+      comparisons: [{ metric: "cycles", comparison: comparisonOf({ parser: 100 }, { parser: atBase(100) }) }],
+    });
+    expect(markdown).toContain("## Seabed estimated cycles (amd64)");
+  });
+
+  it("fails the status when any metric regressed", () => {
+    const [instructions, cycles] = withCycles("amd64").comparisons;
+    expect(
+      commitStatus([
+        { metric: instructions.metric, summary: instructions.comparison.summary },
+        { metric: cycles.metric, summary: cycles.comparison.summary },
+      ]),
+    ).toEqual({
+      state: "failure",
+      description: "instructions: 1 improved, geomean -5.13%; cycles: 1 regressed, geomean +3.51%",
+    });
   });
 });

@@ -1,5 +1,7 @@
+import type { Metric } from "./constants";
+
 /**
- * Instruction counts are deterministic for the same binary and input, so any change is real.
+ * Counts are deterministic for the same binary and input, so any change is real.
  * Changes within this fraction still show their exact delta but count as unchanged.
  */
 export const THRESHOLD = 0.01;
@@ -9,7 +11,7 @@ export type Status = "regressed" | "improved" | "unchanged" | "new" | "not-measu
 export const STATUS_ORDER: readonly Status[] = ["regressed", "improved", "new", "not-measured", "unchanged"];
 
 export interface Baseline {
-  instructions: number;
+  value: number;
   sha: string;
   /** Position in the run's ancestor list: 0 is the base commit itself. */
   depth: number;
@@ -44,13 +46,32 @@ export interface Comparison {
   summary: Summary;
 }
 
+/** One metric's comparison for a run. A run compares each metric it measured separately. */
+export interface MetricComparison {
+  metric: Metric;
+  comparison: Comparison;
+}
+
+/** Each measured metric's summary, as cached on the run. */
+export type Summaries = Partial<Record<Metric, Summary>>;
+
+export function summariesOf(comparisons: readonly MetricComparison[]): Summaries {
+  return Object.fromEntries(comparisons.map(({ metric, comparison }) => [metric, comparison.summary]));
+}
+
+/** Runs cached before metrics existed hold one bare summary, which is for instructions. */
+export function normalizeSummaries(stored: Summaries | Summary | null): Summaries {
+  if (stored === null) return {};
+  return "regressed" in stored ? { instructions: stored as Summary } : stored;
+}
+
 /** Keeps the nearest ancestor's measurement for each benchmark. */
 export function pickBaselines(candidates: Iterable<BaselineCandidate>): Map<string, Baseline> {
   const baselines = new Map<string, Baseline>();
-  for (const { benchmark, instructions, sha, depth } of candidates) {
+  for (const { benchmark, value, sha, depth } of candidates) {
     const current = baselines.get(benchmark);
     if (current === undefined || depth < current.depth) {
-      baselines.set(benchmark, { instructions, sha, depth });
+      baselines.set(benchmark, { value, sha, depth });
     }
   }
   return baselines;
@@ -68,14 +89,14 @@ export function compare(
   threshold = THRESHOLD,
 ): Comparison {
   const rows: Row[] = [];
-  for (const [benchmark, instructions] of head) {
+  for (const [benchmark, value] of head) {
     const base = baselines.get(benchmark) ?? null;
     if (base === null) {
-      rows.push({ benchmark, head: instructions, base: null, change: null, status: "new" });
+      rows.push({ benchmark, head: value, base: null, change: null, status: "new" });
       continue;
     }
-    const change = (instructions - base.instructions) / base.instructions;
-    rows.push({ benchmark, head: instructions, base, change, status: classify(change, threshold) });
+    const change = (value - base.value) / base.value;
+    rows.push({ benchmark, head: value, base, change, status: classify(change, threshold) });
   }
   for (const [benchmark, base] of baselines) {
     if (!head.has(benchmark)) {
@@ -110,7 +131,7 @@ function summarize(rows: readonly Row[], baselineFound: boolean): Summary {
     if (row.status === "not-measured") summary.notMeasured++;
     else summary[row.status]++;
     if (row.head !== null && row.base !== null) {
-      logSum += Math.log(row.head / row.base.instructions);
+      logSum += Math.log(row.head / row.base.value);
       compared++;
     }
   }

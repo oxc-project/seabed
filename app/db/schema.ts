@@ -1,5 +1,6 @@
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "void/schema-d1";
-import type { Summary } from "../src/compare";
+import type { Summaries, Summary } from "../src/compare";
+import { METRICS } from "../src/constants";
 
 /** One measured commit on one architecture. Shards of the same workflow merge into it. */
 export const runs = sqliteTable(
@@ -22,8 +23,11 @@ export const runs = sqliteTable(
     baseTree: text("base_tree"),
     githubRunId: text("github_run_id").notNull(),
     githubRunAttempt: integer("github_run_attempt").notNull(),
-    /** Written with each upload; pages compute full comparisons live. */
-    summary: text("summary", { mode: "json" }).$type<Summary>(),
+    /**
+     * Each metric's summary, written with each upload; pages compute full comparisons live. Runs
+     * cached before metrics existed hold a bare summary for instructions; see `normalizeSummaries`.
+     */
+    summary: text("summary", { mode: "json" }).$type<Summaries | Summary>(),
     /** Set while Seabed waits for the uploading workflow run to finish before reporting. */
     awaitingSince: integer("awaiting_since"),
     createdAt: integer("created_at").notNull(),
@@ -46,11 +50,13 @@ export const measurements = sqliteTable(
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
     benchmark: text("benchmark").notNull(),
-    instructions: integer("instructions").notNull(),
+    /** What `value` counts. Each metric compares only with the same metric. */
+    metric: text("metric", { enum: METRICS }).notNull().default("instructions"),
+    value: integer("value").notNull(),
   },
   (table) => [
-    primaryKey({ columns: [table.runId, table.benchmark] }),
-    index("measurements_benchmark").on(table.benchmark, table.runId),
+    primaryKey({ columns: [table.runId, table.benchmark, table.metric] }),
+    index("measurements_benchmark").on(table.benchmark, table.metric, table.runId),
   ],
 );
 

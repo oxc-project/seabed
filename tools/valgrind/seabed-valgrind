@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs a program under Seabed's callgrind and prints its estimated cycles to stderr.
+set -euo pipefail
+
+if [[ $# -lt 2 || $1 != -- ]]; then
+    echo "Usage: seabed-valgrind -- <executable> [args...]" >&2
+    exit 2
+fi
+shift
+
+root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+# Valgrind preloads a library from VALGRIND_LIB through LD_PRELOAD, which splits on spaces, so
+# reach the bundle's libraries through a path without any.
+ln -s -- "$root/valgrind/lib" "$temp/lib"
+export VALGRIND_LIB="$temp/lib"
+
+# Runs the program once under callgrind. --seabed-sections counts the whole run unless the program
+# marks sections with CALLGRIND_START_INSTRUMENTATION and CALLGRIND_STOP_INSTRUMENTATION, and then
+# only those. Valgrind's own messages go to a log, so the program's streams stay its own.
+status=0
+# Fixed addresses keep code that hashes or aligns on pointers counting the same on every run.
+# The cache geometry is fixed so counts don't depend on the runner's CPU, and fair scheduling
+# runs threads in the order they become ready.
+setarch "$(uname -m)" --addr-no-randomize "$root/valgrind/bin/valgrind" \
+    --tool=callgrind --seabed-deterministic=yes --seabed-sections=yes --fair-sched=yes \
+    --cache-sim=yes --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 \
+    --separate-threads=no --dump-line=no --compress-strings=no --compress-pos=no \
+    --callgrind-out-file="$temp/callgrind.out" --log-file="$temp/valgrind.log" \
+    -- "$@" || status=$?
+
+sections=$(sed -n 's/^==[0-9]*== seabed\.sections=\([0-9][0-9]*\)$/\1/p' "$temp/valgrind.log" 2> /dev/null || true)
+if [[ $status != 0 || ! -f $temp/callgrind.out || ! $sections =~ ^[0-9]+$ ]]; then
+    cat -- "$temp/valgrind.log" >&2 2> /dev/null || true
+    exit $((status == 0 ? 1 : status))
+fi
+
+# Prints the named event's total from the callgrind output.
+total() {
+    awk -v event="$1" '
+        $1 == "events:" { for (i = 2; i <= NF; i++) index_of[$i] = i - 1 }
+        $1 == "totals:" { value = (event in index_of) ? $(index_of[event] + 1) : "" }
+        END { print (value == "" ? 0 : value) }
+    ' "$temp/callgrind.out"
+}
+
+ir=$(total Ir)
+reads=$(total Dr)
+writes=$(total Dw)
+l1_misses=$(($(total I1mr) + $(total D1mr) + $(total D1mw)))
+ll_misses=$(($(total ILmr) + $(total DLmr) + $(total DLmw)))
+# The model iai and CodSpeed use: an L1 hit costs 1 cycle, an LL hit 5 and a miss to memory 35.
+l1_hits=$((ir + reads + writes - l1_misses))
+ll_hits=$((l1_misses - ll_misses))
+cycles=$((l1_hits + 5 * ll_hits + 35 * ll_misses))
+
+echo "seabed.cycles=$cycles" >&2
+echo "seabed.instructions=$ir" >&2
+echo "seabed.sections=$sections" >&2

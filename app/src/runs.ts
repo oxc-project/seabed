@@ -1,13 +1,20 @@
 import { measurements, prComments, runs } from "@schema";
 import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql } from "void/db";
-import { compare, pickBaselines, type BaselineCandidate, type Comparison, type Summary } from "./compare";
-import { DEFAULT_BRANCH_REF, type Arch } from "./constants";
+import {
+  compare,
+  pickBaselines,
+  type BaselineCandidate,
+  type Comparison,
+  type MetricComparison,
+  type Summaries,
+} from "./compare";
+import { DEFAULT_BRANCH_REF, METRICS, type Arch, type Metric } from "./constants";
 
 export type Run = typeof runs.$inferSelect;
 export type NewRun = Omit<typeof runs.$inferInsert, "id" | "summary" | "awaitingSince" | "createdAt" | "updatedAt">;
 
-/** D1 accepts at most 100 bound parameters per statement; each measurement uses 3. */
-const MEASUREMENT_CHUNK = 30;
+/** D1 accepts at most 100 bound parameters per statement; each measurement uses 4. */
+const MEASUREMENT_CHUNK = 25;
 
 export async function findRun(repository: string, sha: string, arch: Arch): Promise<Run | undefined> {
   const [run] = await db
@@ -35,8 +42,12 @@ export async function upsertRun(values: NewRun, now: number): Promise<Run> {
   return run;
 }
 
-export async function upsertMeasurements(runId: number, benchmarks: Record<string, number>): Promise<void> {
-  const rows = Object.entries(benchmarks).map(([benchmark, instructions]) => ({ runId, benchmark, instructions }));
+export async function upsertMeasurements(
+  runId: number,
+  metric: Metric,
+  benchmarks: Record<string, number>,
+): Promise<void> {
+  const rows = Object.entries(benchmarks).map(([benchmark, value]) => ({ runId, benchmark, metric, value }));
   const statements = [];
   for (let start = 0; start < rows.length; start += MEASUREMENT_CHUNK) {
     statements.push(
@@ -44,8 +55,8 @@ export async function upsertMeasurements(runId: number, benchmarks: Record<strin
         .insert(measurements)
         .values(rows.slice(start, start + MEASUREMENT_CHUNK))
         .onConflictDoUpdate({
-          target: [measurements.runId, measurements.benchmark],
-          set: { instructions: sql`excluded.instructions` },
+          target: [measurements.runId, measurements.benchmark, measurements.metric],
+          set: { value: sql`excluded.value` },
         }),
     );
   }
@@ -53,8 +64,9 @@ export async function upsertMeasurements(runId: number, benchmarks: Record<strin
   if (first !== undefined) await db.batch([first, ...rest]);
 }
 
-export async function saveSummary(runId: number, summary: Summary): Promise<void> {
-  await db.update(runs).set({ summary }).where(eq(runs.id, runId));
+/** Caches every metric's summary at once, so concurrent uploads of different metrics can't drop one. */
+export async function saveSummaries(runId: number, summaries: Summaries): Promise<void> {
+  await db.update(runs).set({ summary: summaries }).where(eq(runs.id, runId));
 }
 
 /**
@@ -80,12 +92,22 @@ export async function finishAwaiting(runId: number, since: number): Promise<bool
   return updated.length > 0;
 }
 
-async function headMeasurements(runId: number): Promise<Map<string, number>> {
+async function headMeasurements(runId: number, metric: Metric): Promise<Map<string, number>> {
   const rows = await db
-    .select({ benchmark: measurements.benchmark, instructions: measurements.instructions })
+    .select({ benchmark: measurements.benchmark, value: measurements.value })
+    .from(measurements)
+    .where(and(eq(measurements.runId, runId), eq(measurements.metric, metric)));
+  return new Map(rows.map((row) => [row.benchmark, row.value]));
+}
+
+/** The metrics a run measured, in `METRICS` order. */
+export async function measuredMetrics(runId: number): Promise<Metric[]> {
+  const rows = await db
+    .selectDistinct({ metric: measurements.metric })
     .from(measurements)
     .where(eq(measurements.runId, runId));
-  return new Map(rows.map((row) => [row.benchmark, row.instructions]));
+  const measured = new Set(rows.map((row) => row.metric));
+  return METRICS.filter((metric) => measured.has(metric));
 }
 
 /**
@@ -93,7 +115,7 @@ async function headMeasurements(runId: number): Promise<Map<string, number>> {
  * matches runs that measured its tree under another commit, such as the merge commit of the
  * pull request below a stacked pull request.
  */
-async function baselineCandidates(run: Run): Promise<BaselineCandidate[]> {
+async function baselineCandidates(run: Run, metric: Metric): Promise<BaselineCandidate[]> {
   if (run.ancestors.length === 0) return [];
   // One JSON parameter instead of an IN list keeps the query under D1's parameter limit.
   return db.all<BaselineCandidate>(sql`
@@ -111,20 +133,31 @@ async function baselineCandidates(run: Run): Promise<BaselineCandidate[]> {
     candidates AS (
       SELECT
         m.benchmark AS benchmark,
-        m.instructions AS instructions,
+        m.value AS value,
         s.sha AS sha,
         s.depth AS depth,
         ROW_NUMBER() OVER (PARTITION BY m.benchmark ORDER BY s.depth, s.by_tree, s.run_id DESC) AS position
       FROM sources AS s
-      JOIN measurements AS m ON m.run_id = s.run_id
+      JOIN measurements AS m ON m.run_id = s.run_id AND m.metric = ${metric}
     )
-    SELECT benchmark, instructions, sha, depth FROM candidates WHERE position = 1
+    SELECT benchmark, value, sha, depth FROM candidates WHERE position = 1
   `);
 }
 
-export async function loadComparison(run: Run): Promise<Comparison> {
-  const [head, candidates] = await Promise.all([headMeasurements(run.id), baselineCandidates(run)]);
+export async function loadComparison(run: Run, metric: Metric): Promise<Comparison> {
+  const [head, candidates] = await Promise.all([headMeasurements(run.id, metric), baselineCandidates(run, metric)]);
   return compare(head, pickBaselines(candidates));
+}
+
+/** A comparison for each metric the run measured. Every run has measured at least one. */
+export async function loadComparisons(run: Run): Promise<MetricComparison[]> {
+  const metrics = await measuredMetrics(run.id);
+  return Promise.all(
+    (metrics.length > 0 ? metrics : (["instructions"] as const)).map(async (metric) => ({
+      metric,
+      comparison: await loadComparison(run, metric),
+    })),
+  );
 }
 
 /** Each architecture's most recent run for a pull request. */
@@ -212,14 +245,21 @@ export async function runsForCommit(repository: string, sha: string): Promise<Ru
     .orderBy(runs.arch);
 }
 
-export async function benchmarkHistory(repository: string, arch: Arch, benchmark: string, limit: number) {
+export async function benchmarkHistory(
+  repository: string,
+  arch: Arch,
+  benchmark: string,
+  metric: Metric,
+  limit: number,
+) {
   const rows = await db
-    .select({ sha: runs.sha, createdAt: runs.createdAt, instructions: measurements.instructions })
+    .select({ sha: runs.sha, createdAt: runs.createdAt, value: measurements.value })
     .from(measurements)
     .innerJoin(runs, eq(measurements.runId, runs.id))
     .where(
       and(
         eq(measurements.benchmark, benchmark),
+        eq(measurements.metric, metric),
         eq(runs.repository, repository),
         eq(runs.arch, arch),
         eq(runs.event, "push"),
