@@ -4,7 +4,18 @@ set -euo pipefail
 benchmarks=${SEABED_BENCHMARKS:?pass the benchmarks input}
 repeat=${SEABED_REPEAT:-1}
 exclude=${SEABED_EXCLUDE:-}
+tool=${SEABED_TOOL:-inscount}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
+
+# Each tool reports one number per benchmark, as `seabed.<key>=<n>` on stderr.
+case "$tool" in
+    inscount) bin=seabed-inscount key=instructions metric=instructions unit=instructions ;;
+    valgrind) bin=seabed-valgrind key=cycles metric=cycles unit="estimated cycles" ;;
+    *)
+        echo "::error::tool must be inscount or valgrind, not '$tool'." >&2
+        exit 1
+        ;;
+esac
 
 # upload.sh checks too, but checking first skips forks and missing permissions before counting.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../upload/oidc.sh"
@@ -26,21 +37,23 @@ if [[ -n $exclude ]]; then
 fi
 
 machine=$(uname -m)
-if ! command -v seabed-inscount > /dev/null; then
-    version=v0.3.0
-    case "$machine" in
-        x86_64) arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
-        aarch64) arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
-        *)
-            echo "::error::seabed-inscount doesn't support $machine." >&2
-            exit 1
-            ;;
+if ! command -v "$bin" > /dev/null; then
+    # The pinned release of each tool. A tool without one must already be on the path.
+    version=
+    case "$tool/$machine" in
+        inscount/x86_64) version=v0.3.0 arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
+        inscount/aarch64) version=v0.3.0 arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
+        inscount/* | valgrind/x86_64 | valgrind/aarch64) ;;
     esac
-    archive="seabed-inscount-$version-linux-$arch.tar.gz"
-    install_dir="$temp/seabed-inscount"
+    if [[ -z $version ]]; then
+        echo "::error::$bin has no release for $machine to install. Put it on the path first." >&2
+        exit 1
+    fi
+    archive="$bin-$version-linux-$arch.tar.gz"
+    install_dir="$temp/$bin"
     mkdir -p -- "$install_dir"
     curl --fail --silent --show-error --location --retry 3 -o "$install_dir/$archive" \
-        "https://github.com/oxc-project/seabed/releases/download/inscount-$version/$archive"
+        "https://github.com/oxc-project/seabed/releases/download/$tool-$version/$archive"
     echo "$sha256  $install_dir/$archive" | sha256sum --check --quiet -
     tar -xzf "$install_dir/$archive" -C "$install_dir"
     PATH="$install_dir:$PATH"
@@ -55,14 +68,14 @@ unmarked=0
 # Benchmarks that match `exclude`.
 excluded=0
 
-# Sets `count` to the instructions one run of the named benchmark executes, and `sections` to the
-# number of measured sections it marked.
+# Sets `count` to what one run of the named benchmark measures, and `sections` to the number of
+# measured sections it marked.
 measure() {
     local exe=$1 name=$2
-    if ! seabed-inscount -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
+    if ! "$bin" -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
         cat -- "$out" "$err"
         echo "::endgroup::"
-        echo "::error::$name failed under seabed-inscount." >&2
+        echo "::error::$name failed under $bin." >&2
         exit 1
     fi
     cat -- "$out" "$err"
@@ -72,11 +85,11 @@ measure() {
         echo "::error::$exe --test --exact '$name' didn't run that benchmark." >&2
         exit 1
     fi
-    count=$(sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' "$err")
+    count=$(sed -n "s/^seabed\\.$key=\\([0-9][0-9]*\\)\$/\\1/p" "$err")
     sections=$(sed -n 's/^seabed\.sections=\([0-9][0-9]*\)$/\1/p' "$err")
     if [[ ! $count =~ ^[0-9]+$ ]]; then
         echo "::endgroup::"
-        echo "::error::seabed-inscount didn't report a count for $name." >&2
+        echo "::error::$bin didn't report a count for $name." >&2
         exit 1
     fi
 }
@@ -123,16 +136,16 @@ while IFS= read -r exe; do
                 first=$count
             elif [[ $count != "$first" ]]; then
                 echo "::endgroup::"
-                echo "::error::$name counted $first and then $count instructions, so it isn't deterministic." >&2
+                echo "::error::$name counted $first and then $count $unit, so it isn't deterministic." >&2
                 exit 1
             fi
         done
         echo "::endgroup::"
         if [[ ${sections:-0} == 0 ]]; then
             unmarked=$((unmarked + 1))
-            echo "$name: $first instructions in the whole process"
+            echo "$name: $first $unit in the whole process"
         else
-            echo "$name: $first instructions in its routine"
+            echo "$name: $first $unit in its routine"
         fi
         printf '%s\t%s\n' "$name" "$first" >> "$counts"
     done <<< "$names"
@@ -158,7 +171,8 @@ if ((unmarked > 0)); then
 fi
 
 results="$temp/seabed-criterion.json"
-jq -Rn '{benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
+jq -Rn --arg metric "$metric" \
+    '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
     < "$counts" > "$results"
 
 SEABED_RESULTS=$results bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"

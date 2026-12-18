@@ -53,6 +53,7 @@ How it counts:
 | Input        | Default                       | Description                                                          |
 | ------------ | ----------------------------- | -------------------------------------------------------------------- |
 | `benchmarks` | required                      | Criterion bench executables, one per line.                           |
+| `tool`       | `inscount`                    | `inscount` counts instructions; `valgrind` estimates cycles.         |
 | `url`        | `https://oxc-seabed.void.app` | The Seabed app to upload to.                                         |
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
 | `exclude`    |                               | Skip benchmarks whose names match this extended regular expression.  |
@@ -64,3 +65,22 @@ To reproduce one count on Linux, run the executable's `--list` once, then:
 ```sh
 seabed-inscount -- path/to/parser-<hash> --test --exact parser/react.development.js
 ```
+
+## Estimated cycles
+
+With `tool: valgrind`, each benchmark runs under [`seabed-valgrind`](../../tools/valgrind) instead,
+and Seabed stores the estimated cycles as a separate `cycles` metric. Callgrind simulates the caches,
+so a change that keeps the instruction count but misses the cache more shows up as a regression.
+It runs each benchmark 20 to 50 times slower than inscount. To measure both, use the action twice
+in the same job, once with each tool; the report shows both.
+
+```yaml
+      - uses: oxc-project/seabed/actions/criterion@<commit-sha>
+        with:
+          benchmarks: ${{ steps.build.outputs.benches }}
+          tool: valgrind
+```
+
+Everything above applies: the same `callgrind` feature marks each routine, and each benchmark runs in
+its own process. Callgrind's count includes code in shared libraries such as libc, which inscount
+leaves out.

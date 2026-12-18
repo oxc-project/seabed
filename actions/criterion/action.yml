@@ -1,10 +1,13 @@
 name: Seabed criterion
-description: Count the instructions each criterion benchmark executes with seabed-inscount and upload them to Seabed.
+description: Count the instructions (seabed-inscount) or estimated cycles (seabed-valgrind) of each criterion benchmark and upload them to Seabed.
 
 inputs:
   benchmarks:
     description: Criterion bench executables, one per line. They run from the working directory.
     required: true
+  tool:
+    description: inscount counts instructions; valgrind estimates cycles from a cache simulation, about 20 to 50 times slower.
+    default: inscount
   url:
     description: The Seabed app to upload to.
     default: https://oxc-seabed.void.app
@@ -27,6 +30,7 @@ runs:
       shell: bash
       env:
         SEABED_BENCHMARKS: ${{ inputs.benchmarks }}
+        SEABED_TOOL: ${{ inputs.tool }}
         SEABED_URL: ${{ inputs.url }}
         SEABED_REPEAT: ${{ inputs.repeat }}
         SEABED_EXCLUDE: ${{ inputs.exclude }}

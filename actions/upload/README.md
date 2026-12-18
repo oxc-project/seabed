@@ -1,6 +1,7 @@
 # Seabed upload action
 
-Upload instruction counts from [`seabed-inscount`](../../tools/inscount) to Seabed. Seabed compares
+Upload instruction counts from [`seabed-inscount`](../../tools/inscount), or estimated cycles from
+[`seabed-valgrind`](../../tools/valgrind), to Seabed. Seabed compares
 each pull request with its base on `main`, comments on the pull request, and sets a
 `seabed/<arch>` commit status. Pushes to `main` become the baselines.
 
@@ -9,6 +10,10 @@ Write the counts to a JSON file. Use the same benchmark names on every commit.
 ```json
 { "benchmarks": { "parser[checker.ts]": 123456789, "linter[checker.ts]": 98765432 } }
 ```
+
+Seabed keeps each metric separately and compares a metric only with the same metric. Set `metric`
+to `cycles` for counts from `seabed-valgrind`, either as the input or as a `"metric"` field in the
+file. A job can upload instructions and cycles for the same commit, and the report shows both.
 
 ```yaml
 jobs:
@@ -48,8 +53,9 @@ jobs:
 - GitHub doesn't give pull requests from forks an OIDC token, so the action skips them with a notice.
 - The step writes the comparison to the job summary and sets the `url` output to the full report.
 
-| Input     | Default                       | Description                                    |
-| --------- | ----------------------------- | ---------------------------------------------- |
-| `results` | required                      | Path to the JSON file.                         |
-| `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                   |
-| `arch`    | detected                      | `amd64` or `arm64`, to override the detection. |
+| Input     | Default                       | Description                                              |
+| --------- | ----------------------------- | -------------------------------------------------------- |
+| `results` | required                      | Path to the JSON file.                                   |
+| `metric`  | the file's, or `instructions` | `instructions` or `cycles`: what the counts measure.     |
+| `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                             |
+| `arch`    | detected                      | `amd64` or `arm64`, to override the detection.           |
