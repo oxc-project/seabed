@@ -59,7 +59,9 @@ The tool runs the program with address randomization off and passes Valgrind
   environment's size doesn't move stack addresses.
 - Threads take turns in a fixed order (`--fair-sched=yes`).
 
-Entropy from elsewhere, such as the clock, can still change an estimate.
+Entropy from elsewhere, such as the clock, can still change an estimate. So can the environment
+when the whole process is counted: the dynamic loader and libc walk every variable before `main`.
+Mark measured sections to leave that work out.
 
 ## GitHub Actions
 
