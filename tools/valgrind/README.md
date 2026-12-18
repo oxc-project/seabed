@@ -42,8 +42,9 @@ failed measurement. It runs the program 20 to 50 times slower than natively.
 A program limits the count to the code it measures with callgrind's
 `CALLGRIND_START_INSTRUMENTATION` and `CALLGRIND_STOP_INSTRUMENTATION` client requests, the same
 way inscount reads them. For example, the [criterion2](https://github.com/Boshen/criterion2.rs)
-`callgrind` feature marks each benchmark's routine. A program that marks nothing is run a second
-time with the whole process counted.
+`callgrind` feature marks each benchmark's routine. A program that marks nothing is counted
+whole. Callgrind's `--seabed-sections` option, another of Seabed's changes, decides this in a single
+run: it counts from the start and discards everything before the first marked section.
 
 ## Reproducibility
 
