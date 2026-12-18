@@ -5,7 +5,7 @@ const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 
 function baselines(entries: Record<string, number>, sha = SHA_A, depth = 0): Map<string, Baseline> {
-  return new Map(Object.entries(entries).map(([name, instructions]) => [name, { instructions, sha, depth }]));
+  return new Map(Object.entries(entries).map(([name, value]) => [name, { value, sha, depth }]));
 }
 
 describe("classify", () => {
@@ -24,12 +24,12 @@ describe("classify", () => {
 describe("pickBaselines", () => {
   it("keeps the nearest ancestor for each benchmark", () => {
     const picked = pickBaselines([
-      { benchmark: "parser", instructions: 100, sha: SHA_B, depth: 3 },
-      { benchmark: "parser", instructions: 110, sha: SHA_A, depth: 1 },
-      { benchmark: "linter", instructions: 50, sha: SHA_B, depth: 3 },
+      { benchmark: "parser", value: 100, sha: SHA_B, depth: 3 },
+      { benchmark: "parser", value: 110, sha: SHA_A, depth: 1 },
+      { benchmark: "linter", value: 50, sha: SHA_B, depth: 3 },
     ]);
-    expect(picked.get("parser")).toEqual({ instructions: 110, sha: SHA_A, depth: 1 });
-    expect(picked.get("linter")).toEqual({ instructions: 50, sha: SHA_B, depth: 3 });
+    expect(picked.get("parser")).toEqual({ value: 110, sha: SHA_A, depth: 1 });
+    expect(picked.get("linter")).toEqual({ value: 50, sha: SHA_B, depth: 3 });
   });
 });
 

@@ -54,7 +54,7 @@ export default function RepositoryPage({ owner, repo, repository, pulls, mainRun
                         </Link>
                       </td>
                       <td>
-                        <SummaryChips summary={run.summary} />
+                        <SummaryChips summaries={run.summaries} />
                       </td>
                       <td className="num muted">{index === 0 ? formatTime(pull.updatedAt) : ""}</td>
                     </tr>
@@ -97,7 +97,7 @@ export default function RepositoryPage({ owner, repo, repository, pulls, mainRun
                     </td>
                     <td>{run.arch}</td>
                     <td>
-                      <SummaryChips summary={run.summary} />
+                      <SummaryChips summaries={run.summaries} />
                     </td>
                     <td className="num muted">{formatTime(run.createdAt)}</td>
                   </tr>
