@@ -48,6 +48,7 @@
 #include "pub_core_tooliface.h"       /* VG_TRACK */
 #include "pub_core_threadstate.h"     /* ThreadArchState */
 #include "pub_core_pathscan.h"        /* find_executable */
+#include "pub_core_seabed.h"
 #include "pub_core_initimg.h"         /* self */
 
 /* --- !!! --- EXTERNAL HEADERS start --- !!! --- */
@@ -484,6 +485,12 @@ Addr setup_client_stack( void*  init_sp,
       sizeof(HChar **) +                      /* terminal NULL */
       auxsize +                               /* auxv */
       VG_ROUNDUP(stringsize, sizeof(Word));   /* strings (aligned) */
+
+   /* Seabed: reserve the same space for any arguments, environment and
+      auxv that fit, so the client's stack pointer, and every stack address
+      after it, doesn't depend on their size. */
+   if (VG_(clo_seabed_deterministic) && stacksize < 256 * 1024)
+      stacksize = 256 * 1024;
 
    if (0) VG_(printf)("stacksize = %u\n", stacksize);
 
@@ -930,7 +937,12 @@ Addr setup_client_stack( void*  init_sp,
                propagated to the client as glibc will assume it is
                present if it is built for kernel 2.6.29 or later */
             auxv->u.a_ptr = strtab;
-            VG_(memcpy)(strtab, orig_auxv->u.a_ptr, 16);
+            /* Seabed: the same bytes on every run. glibc derives its
+               stack protector and pointer guard from them. */
+            if (VG_(clo_seabed_deterministic))
+               VG_(seabed_auxv_random)((UChar*)strtab);
+            else
+               VG_(memcpy)(strtab, orig_auxv->u.a_ptr, 16);
             strtab += 16;
             break;
 

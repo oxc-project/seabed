@@ -322,6 +322,10 @@ extern Word VG_(clo_max_stackframe);
    be? */
 extern Word VG_(clo_main_stacksize);
 
+/* Seabed: give the client the same random bytes, startup stack layout and
+   CPU features on every run, so measurements are reproducible. */
+extern Bool VG_(clo_seabed_deterministic);
+
 /* The maximum number of threads we support. */
 #define MAX_THREADS_DEFAULT 500
 extern UInt VG_(clo_max_threads);

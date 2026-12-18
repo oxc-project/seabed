@@ -48,6 +48,7 @@
 #include "pub_core_mallocfree.h"
 #include "pub_core_tooliface.h"
 #include "pub_core_options.h"
+#include "pub_core_seabed.h"
 #include "pub_core_scheduler.h"
 #include "pub_core_signals.h"
 #include "pub_core_stacks.h"
@@ -4314,6 +4315,14 @@ PRE(sys_getrandom)
    PRE_REG_READ3(int, "getrandom",
                  char *, buf, vki_size_t, count, unsigned int, flags);
    PRE_MEM_WRITE( "getrandom(cpu)", ARG1, ARG2 );
+   /* Seabed: answer from the thread's fixed stream. A bad buffer goes to
+      the kernel, which reports EFAULT. */
+   if (VG_(clo_seabed_deterministic)
+       && (ARG2 == 0
+           || VG_(am_is_valid_for_client)(ARG1, ARG2, VKI_PROT_WRITE))) {
+      VG_(seabed_random_bytes)(tid, (void*)(Addr)ARG1, ARG2);
+      SET_STATUS_Success( ARG2 );
+   }
 }
 
 POST(sys_getrandom)
@@ -6252,6 +6261,7 @@ POST(sys_openat)
    } else {
       if (VG_(clo_track_fds))
          ML_(record_fd_open_with_given_name)(tid, RES, (HChar*)(Addr)ARG2);
+      VG_(seabed_note_open)(RES, (HChar*)(Addr)ARG2);
    }
 }
 
@@ -14305,6 +14315,7 @@ POST(sys_openat2)
    } else {
       if (VG_(clo_track_fds))
          ML_(record_fd_open_with_given_name)(tid, RES, (HChar*)(Addr)ARG2);
+      VG_(seabed_note_open)(RES, (HChar*)(Addr)ARG2);
    }
 }
 

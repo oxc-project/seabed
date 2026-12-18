@@ -51,6 +51,7 @@
 #include "pub_core_machine.h"       // VG_(get_SP)
 #include "pub_core_mallocfree.h"
 #include "pub_core_options.h"
+#include "pub_core_seabed.h"
 #include "pub_core_scheduler.h"
 #include "pub_core_signals.h"
 #include "pub_core_stacktrace.h"    // For VG_(get_and_pp_StackTrace)()
@@ -3790,6 +3791,7 @@ PRE(sys_close)
 	 file descriptor is still really closed/invalid. So we do the
 	 recording and checking here.  */
       if (VG_(clo_track_fds)) ML_(record_fd_close)(tid, ARG1);
+      VG_(seabed_note_close)(ARG1);
    }
 }
 
@@ -4946,6 +4948,7 @@ POST(sys_open)
    } else {
       if (VG_(clo_track_fds))
          ML_(record_fd_open_with_given_name)(tid, RES, (HChar*)(Addr)ARG1);
+      VG_(seabed_note_open)(RES, (HChar*)(Addr)ARG1);
    }
 }
 
@@ -4959,8 +4962,20 @@ PRE(sys_read)
 
    if (!ML_(fd_allowed)(ARG1, "read", tid, False))
       SET_STATUS_Failure( VKI_EBADF );
-   else
+   else {
       PRE_MEM_WRITE( "read(buf)", ARG2, ARG3 );
+      /* Seabed: reads from /dev/urandom and /dev/random come from the
+         thread's fixed stream. A bad buffer goes to the kernel. */
+      if (VG_(seabed_is_random_fd)(ARG1)
+          && (ARG3 == 0
+              || VG_(am_is_valid_for_client)(ARG2, ARG3, VKI_PROT_WRITE))) {
+         /* A syscall the pre-handler completes must not be marked as
+            blocking. */
+         *flags &= ~SfMayBlock;
+         VG_(seabed_random_bytes)(tid, (void*)(Addr)ARG2, ARG3);
+         SET_STATUS_Success( ARG3 );
+      }
+   }
 }
 
 POST(sys_read)

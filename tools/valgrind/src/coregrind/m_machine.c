@@ -2368,6 +2368,16 @@ void VG_(machine_arm_set_has_NEON)( Bool has_neon )
 #endif
 
 
+void VG_(machine_hide_hw_rng) ( void )
+{
+   vg_assert(hwcaps_done);
+#  if defined(VGA_amd64)
+   vai.hwcaps &= ~(VEX_HWCAPS_AMD64_RDRAND | VEX_HWCAPS_AMD64_RDSEED);
+#  endif
+   /* arm64 needs nothing: the auxv code drops AT_HWCAP2, so the client
+      never learns about RNDR. */
+}
+
 /* Fetch host cpu info, once established. */
 void VG_(machine_get_VexArchInfo)( /*OUT*/VexArch* pVa,
                                    /*OUT*/VexArchInfo* pVai )
