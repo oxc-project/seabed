@@ -27,7 +27,7 @@
     "oxc-transform-react": ">=0.152.0 <0.157.0",
     "typescript": "^7.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
-    "vite-plus": "1.9.0",
+    "vite-plus": "1.11.1",
     "void": "1.14.0"
   },
   "packageManager": "pnpm@11.28.8"
