@@ -9,6 +9,7 @@ import {
   type Summaries,
 } from "./compare";
 import { DEFAULT_BRANCH_REF, METRICS, type Arch, type Metric } from "./constants";
+import { buildTrends, type TrendRow } from "./trend";
 
 export type Run = typeof runs.$inferSelect;
 export type NewRun = Omit<typeof runs.$inferInsert, "id" | "summary" | "awaitingSince" | "createdAt" | "updatedAt">;
@@ -317,4 +318,33 @@ export async function setCommentId(repository: string, prNumber: number, comment
     .update(prComments)
     .set({ commentId })
     .where(and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber)));
+}
+
+/** The last `limit` pushes to main on one architecture, oldest first, with each benchmark's trend. */
+export async function mainTrend(repository: string, arch: Arch, metric: Metric, limit: number) {
+  const recent = await db
+    .select({ id: runs.id, sha: runs.sha, createdAt: runs.createdAt })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.repository, repository),
+        eq(runs.arch, arch),
+        eq(runs.event, "push"),
+        eq(runs.ref, DEFAULT_BRANCH_REF),
+      ),
+    )
+    .orderBy(desc(runs.createdAt))
+    .limit(limit);
+  const commits = recent.reverse();
+  if (commits.length === 0) return { commits: [], trends: [] };
+  // One JSON parameter instead of an IN list keeps the query under D1's parameter limit.
+  const rows = await db.all<TrendRow>(sql`
+    SELECT run_id AS runId, benchmark, value
+    FROM measurements
+    WHERE metric = ${metric} AND run_id IN (SELECT value FROM json_each(${JSON.stringify(commits.map((commit) => commit.id))}))
+  `);
+  return {
+    commits: commits.map(({ sha, createdAt }) => ({ sha, createdAt })),
+    trends: buildTrends(commits, rows),
+  };
 }
