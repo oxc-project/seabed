@@ -2,20 +2,27 @@ import { describe, expect, it } from "vite-plus/test";
 import { isPublicPath, memberOrgs, memberProfile, safeNext } from "./access";
 
 describe("isPublicPath", () => {
-  it("leaves uploads and the sign-in flow open", () => {
+  it("leaves uploads, the sign-in flow and Void's endpoints open", () => {
     for (const path of [
       "/login",
       "/favicon.svg",
       "/assets/pages-client-BA8LJRFV.js",
       "/api/auth/callback/github",
       "/api/v1/uploads",
+      "/__void/queue",
     ]) {
       expect(isPublicPath(path), path).toBe(true);
     }
   });
 
   it("guards pages and the read API", () => {
-    for (const path of ["/", "/repos/oxc-project/oxc", "/api/v1/repos/oxc-project/oxc/runs/abc", "/loginx"]) {
+    for (const path of [
+      "/",
+      "/repos/oxc-project/oxc",
+      "/api/v1/repos/oxc-project/oxc/runs/abc",
+      "/loginx",
+      "/__voidx",
+    ]) {
       expect(isPublicPath(path), path).toBe(false);
     }
   });

@@ -1,6 +1,7 @@
 /**
  * Seabed's pages need a GitHub sign-in from a member of an allowed organization. Uploads keep
- * their own OIDC authentication, and the sign-in flow itself stays reachable.
+ * their own OIDC authentication, Void's internal endpoints keep Void's token check, and the sign-in
+ * flow itself stays reachable.
  */
 
 /** Paths that skip the sign-in check. */
@@ -13,7 +14,10 @@ export function isPublicPath(path: string): boolean {
     path.startsWith("/api/auth/") ||
     // Uploads authenticate with GitHub Actions OIDC tokens.
     path === "/api/v1/uploads" ||
-    path === "/api/v1/dev-uploads"
+    path === "/api/v1/dev-uploads" ||
+    // Void's own endpoints, such as queue delivery, check Void's internal token instead.
+    path === "/__void" ||
+    path.startsWith("/__void/")
   );
 }
 
