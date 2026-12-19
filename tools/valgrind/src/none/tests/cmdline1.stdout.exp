@@ -165,6 +165,8 @@ usage: valgrind [options] prog-and-args
               attempt to avoid expensive address-space-resync operations
     --max-threads=<number>    maximum number of threads that valgrind can
                               handle [500]
+    --seabed-deterministic=no|yes  serve the same random bytes, startup
+                              stack layout and CPU features on every run [no]
 
   user options for Nulgrind:
     (none)

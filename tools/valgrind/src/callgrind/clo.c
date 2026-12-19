@@ -420,6 +420,8 @@ Bool CLG_(process_cmd_line_option)(const HChar* arg)
 
    else if VG_BOOL_CLO(arg, "--instr-atstart", CLG_(clo).instrument_atstart) {}
 
+   else if VG_BOOL_CLO(arg, "--seabed-sections", CLG_(clo).seabed_sections) {}
+
    else if VG_BOOL_CLO(arg, "--separate-threads", CLG_(clo).separate_threads) {}
 
    else if VG_BOOL_CLO(arg, "--compress-strings", CLG_(clo).compress_strings) {}
@@ -589,6 +591,8 @@ void CLG_(print_usage)(void)
 
 "\n   data collection options:\n"
 "    --instr-atstart=no|yes    Do instrumentation at callgrind start [yes]\n"
+"    --seabed-sections=no|yes  Count the whole run, or only the sections the\n"
+"                              client marks once it marks one [no]\n"
 "    --collect-atstart=no|yes  Collect at process/thread start [yes]\n"
 "    --toggle-collect=<func>   Toggle collection on enter/leave function\n"
 "    --collect-jumps=no|yes    Collect jumps? [no]\n"
@@ -676,6 +680,7 @@ void CLG_(set_clo_defaults)(void)
 
   /* Instrumentation */
   CLG_(clo).instrument_atstart = True;
+  CLG_(clo).seabed_sections = False;
   CLG_(clo).simulate_cache = False;
   CLG_(clo).simulate_branch = False;
 

@@ -7,7 +7,7 @@ changed by Seabed's own commits.
 - Tag: `VALGRIND_3_26_0`
 - Commit: `218cee2feb2556b6b4b8991cf0977256b801e3e5`
 
-Valgrind is licensed under the GNU General Public License, version 2 or later. See
+Valgrind is licensed under the GNU General Public License, version 3 or later. See
 [`src/COPYING`](src/COPYING). Seabed's changes to `src/` are under the same license.
 
 ## Importing a new release

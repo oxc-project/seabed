@@ -254,6 +254,8 @@ static void usage_NORETURN ( int need_help )
 "              attempt to avoid expensive address-space-resync operations\n"
 "    --max-threads=<number>    maximum number of threads that valgrind can\n"
 "                              handle [%d]\n"
+"    --seabed-deterministic=no|yes  serve the same random bytes, startup\n"
+"                              stack layout and CPU features on every run [no]\n"
 "\n";
 
    const HChar usage2[] =
@@ -510,6 +512,9 @@ static void process_option (Clo_Mode mode,
    // before main_process_cmd_line_options().
    else if VG_INT_CLOM(cloE, arg, "--max-stackframe", VG_(clo_max_stackframe)) {}
    else if VG_INT_CLOM(cloE, arg, "--main-stacksize", VG_(clo_main_stacksize)) {}
+   // Seabed: needed by VG_(ii_create_image) too.
+   else if VG_BOOL_CLOM(cloE, arg, "--seabed-deterministic",
+                        VG_(clo_seabed_deterministic)) {}
 
    // Set up VG_(clo_max_threads); needed for VG_(tl_pre_clo_init)
    else if VG_INT_CLOM(cloE, arg, "--max-threads", VG_(clo_max_threads)) {}
@@ -1590,6 +1595,13 @@ Int valgrind_main ( Int argc, HChar **argv, HChar **envp )
    VG_(debugLog)(1, "main",
                     "(early_) Process Valgrind's command line options\n");
    early_process_cmd_line_options(&need_help);
+
+   // Seabed: hide the hardware random number instructions before anything
+   // reads the capabilities, so the client falls back to getrandom.
+   if (VG_(clo_seabed_deterministic)) {
+      VG_(machine_hide_hw_rng)();
+      VG_(machine_get_VexArchInfo)( NULL, &vex_archinfo );
+   }
 
    // BEGIN HACK
    // When changing the logic for the VG_(clo_read_inline_info) default,

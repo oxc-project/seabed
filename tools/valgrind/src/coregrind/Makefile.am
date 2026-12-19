@@ -230,6 +230,7 @@ noinst_HEADERS = \
 	pub_core_replacemalloc.h\
 	pub_core_sbprofile.h	\
 	pub_core_scheduler.h	\
+	pub_core_seabed.h	\
 	pub_core_seqmatch.h	\
 	pub_core_sigframe.h	\
 	pub_core_signals.h	\
@@ -338,6 +339,7 @@ COREGRIND_SOURCES_COMMON = \
 	m_rangemap.c \
 	m_redir.c \
 	m_sbprofile.c \
+	m_seabed.c \
 	m_seqmatch.c \
 	m_signals.c \
 	m_sparsewa.c \

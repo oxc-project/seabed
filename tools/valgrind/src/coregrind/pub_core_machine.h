@@ -304,6 +304,10 @@ extern ULong VG_(machine_ppc64_has_VMX);
 extern Int VG_(machine_arm_archlevel);
 #endif
 
+/* Seabed: stop advertising and decoding instructions that read a hardware
+   random number generator (RDRAND and RDSEED on amd64). */
+extern void VG_(machine_hide_hw_rng) ( void );
+
 #endif   // __PUB_CORE_MACHINE_H
 
 /*--------------------------------------------------------------------*/
