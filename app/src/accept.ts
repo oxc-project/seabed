@@ -1,14 +1,17 @@
 import { logger } from "void/log";
-import type { Summary } from "./compare";
+import { summariesOf, type Summary } from "./compare";
+import type { Metric } from "./constants";
 import { MAX_ANCESTORS } from "./constants";
 import type { UploadIdentity } from "./oidc";
 import { gitHubApp, runContext, runUrl, scheduleReports } from "./publish";
 import { renderRunReport } from "./report";
-import { findRun, loadComparison, saveSummary, upsertMeasurements, upsertRun } from "./runs";
+import { findRun, loadComparisons, saveSummaries, upsertMeasurements, upsertRun } from "./runs";
 import type { UploadBody } from "./upload";
 
 export interface UploadResult {
   url: string;
+  metric: Metric;
+  /** The uploaded metric's summary. */
   summary: Summary;
   markdown: string;
 }
@@ -54,15 +57,18 @@ export async function acceptUpload(input: {
     },
     now,
   );
-  await upsertMeasurements(run.id, body.benchmarks);
+  await upsertMeasurements(run.id, body.metric, body.benchmarks);
 
-  const comparison = await loadComparison(run);
-  await saveSummary(run.id, comparison.summary);
+  const comparisons = await loadComparisons(run);
+  await saveSummaries(run.id, summariesOf(comparisons));
   await scheduleReports(run, now);
+  const uploaded = comparisons.filter(({ metric }) => metric === body.metric);
+  const [{ comparison }] = uploaded;
   return {
     url: runUrl(origin, run),
+    metric: body.metric,
     summary: comparison.summary,
-    markdown: renderRunReport({ run: runContext(run, origin), comparison }),
+    markdown: renderRunReport({ run: runContext(run, origin), comparisons: uploaded }),
   };
 }
 

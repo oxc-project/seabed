@@ -1,4 +1,12 @@
+import type { Metric } from "./constants";
+
 const countFormat = new Intl.NumberFormat("en-US");
+
+/** Headings and column labels for each metric. */
+export const METRIC_LABEL: Record<Metric, string> = { instructions: "Instructions", cycles: "Estimated cycles" };
+
+/** Each metric as a noun phrase, as in "amd64 instruction counts". */
+export const METRIC_NOUN: Record<Metric, string> = { instructions: "instruction counts", cycles: "estimated cycles" };
 
 export function formatCount(value: number): string {
   return countFormat.format(value);

@@ -4,7 +4,7 @@ import { routeUrl } from "void/routes";
 import { STATUS_ORDER, type Row, type Status } from "../../../../../src/compare";
 import { StatusLabel } from "../../../../../src/components/Summary";
 import { formatTime } from "../../../../../src/components/time";
-import { formatChange, formatCount, plural, shortSha } from "../../../../../src/format";
+import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, plural, shortSha } from "../../../../../src/format";
 import type { Props } from "./[sha].server";
 
 type Filter = "changed" | Status | "all";
@@ -20,7 +20,17 @@ const FILTER_LABELS: Record<Filter, string> = {
   all: "All",
 };
 
-export default function RunPage({ owner, repo, repository, run, arches, comparison, threshold }: Props) {
+export default function RunPage({
+  owner,
+  repo,
+  repository,
+  run,
+  arches,
+  metric,
+  metrics,
+  comparison,
+  threshold,
+}: Props) {
   const { rows, summary } = comparison;
   const counts = useMemo(() => countByStatus(rows), [rows]);
   const [filter, setFilter] = useState<Filter>(counts.regressed + counts.improved > 0 ? "changed" : "all");
@@ -98,6 +108,24 @@ export default function RunPage({ owner, repo, repository, run, arches, comparis
         </nav>
       )}
 
+      {metrics.length > 1 && (
+        <nav className="tabs" aria-label="Metric">
+          {metrics.map((candidate) => (
+            <Link
+              key={candidate}
+              className="tab"
+              aria-current={candidate === metric ? "page" : undefined}
+              href={routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
+                params: { owner, repo, sha: run.sha },
+                query: { arch: run.arch, metric: candidate },
+              })}
+            >
+              {METRIC_LABEL[candidate]}
+            </Link>
+          ))}
+        </nav>
+      )}
+
       <section className="card summary" aria-label="Summary">
         {!summary.baselineFound ? (
           <span className="muted">
@@ -120,7 +148,7 @@ export default function RunPage({ owner, repo, repository, run, arches, comparis
         )}
       </section>
       <p className="muted" style={{ fontSize: 13, margin: "-8px 0 16px" }}>
-        {run.arch} instruction counts. Changes beyond {threshold * 100}% count as regressions or improvements.
+        {run.arch} {METRIC_NOUN[metric]}. Changes beyond {threshold * 100}% count as regressions or improvements.
       </p>
 
       <div className="tabs" role="group" aria-label="Filter benchmarks">
@@ -162,7 +190,10 @@ export default function RunPage({ owner, repo, repository, run, arches, comparis
                       <Link
                         href={routeUrl("/repos/[owner]/[repo]/benchmark", {
                           params: { owner, repo },
-                          query: { name: row.benchmark, arch: run.arch },
+                          query:
+                            metric === "instructions"
+                              ? { name: row.benchmark, arch: run.arch }
+                              : { name: row.benchmark, arch: run.arch, metric },
                         })}
                       >
                         {row.benchmark}
@@ -172,7 +203,7 @@ export default function RunPage({ owner, repo, repository, run, arches, comparis
                       <StatusLabel status={row.status} />
                     </td>
                     <td className="num">
-                      {row.base === null ? "" : formatCount(row.base.instructions)}
+                      {row.base === null ? "" : formatCount(row.base.value)}
                       {row.base !== null && row.base.sha !== run.baseSha && (
                         <div className="muted" style={{ fontSize: 12 }}>
                           at <span className="mono">{shortSha(row.base.sha)}</span>

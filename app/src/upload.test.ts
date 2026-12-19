@@ -6,7 +6,13 @@ const SHA = "d".repeat(40);
 describe("uploadBodySchema", () => {
   it("accepts a valid upload", () => {
     const body = { arch: "amd64", head_sha: SHA, base_sha: SHA, benchmarks: { "parser[checker.ts]": 123_456_789 } };
-    expect(uploadBodySchema.parse(body)).toEqual(body);
+    expect(uploadBodySchema.parse(body)).toEqual({ ...body, metric: "instructions" });
+  });
+
+  it("accepts estimated cycles and rejects unknown metrics", () => {
+    const body = { arch: "amd64", benchmarks: { parser: 1 } };
+    expect(uploadBodySchema.parse({ ...body, metric: "cycles" }).metric).toBe("cycles");
+    expect(uploadBodySchema.safeParse({ ...body, metric: "seconds" }).success).toBe(false);
   });
 
   it.each([

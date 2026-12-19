@@ -1,6 +1,7 @@
 import { env } from "void/env";
 import { logger } from "void/log";
 import { queues } from "void/queues";
+import { summariesOf } from "./compare";
 import { GitHubApp, GitHubError, decideCommentAction, readAppConfig } from "./github";
 import { commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
 import {
@@ -8,10 +9,10 @@ import {
   finishAwaiting,
   getRun,
   latestPullRuns,
-  loadComparison,
+  loadComparisons,
   pullRunsOnBase,
   baseIsAwaiting,
-  saveSummary,
+  saveSummaries,
   setCommentId,
   startAwaiting,
   takeOverComment,
@@ -119,8 +120,8 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
   const run = await getRun(runId);
   // A run waiting for its workflow reports when the workflow finishes.
   if (run === undefined || isAwaiting(run, now)) return "done";
-  const comparison = await loadComparison(run);
-  await saveSummary(run.id, comparison.summary);
+  const comparisons = await loadComparisons(run);
+  await saveSummaries(run.id, summariesOf(comparisons));
 
   const github = gitHubApp();
   if (run.prNumber === null || github === null) return "done";
@@ -134,7 +135,7 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
     const reports: ArchReport[] = await Promise.all(
       latest.map(async (pullRun) => ({
         run: runContext(pullRun, origin),
-        comparison: pullRun.id === run.id ? comparison : await loadComparison(pullRun),
+        comparisons: pullRun.id === run.id ? comparisons : await loadComparisons(pullRun),
       })),
     );
     const body = renderPullComment(run.prNumber, reports);
@@ -146,7 +147,7 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
   if (isLatest && run.headSha !== null) {
     const set = await github.setStatus(run.repository, run.headSha, {
       context: `seabed/${run.arch}`,
-      ...commitStatus(comparison.summary),
+      ...commitStatus(comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary }))),
       target_url: runUrl(origin, run),
     });
     if (!set) logger.info("seabed.status.skipped", { repository: run.repository, reason: "no statuses:write" });
