@@ -117,8 +117,10 @@ wait_forever(void *arg)
 {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&lock);
-    for (;;)
-        pthread_cond_wait(arg, &lock);
+    while (pthread_cond_wait(arg, &lock) == 0) {
+    }
+    pthread_mutex_unlock(&lock);
+    return NULL;
 }
 
 static int
