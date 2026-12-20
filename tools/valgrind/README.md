@@ -57,9 +57,18 @@ The tool runs the program with address randomization off and passes Valgrind
 - The simulated CPU doesn't offer RDRAND or RDSEED, so programs fall back to `getrandom`.
 - The initial stack reserves the same 256 KiB for arguments, environment and auxv, so the
   environment's size doesn't move stack addresses.
-- Runnable threads take turns in a fixed order (`--fair-sched=yes`). A thread that blocks, as in
-  a futex wait, still wakes in real time, so a multi-threaded program's estimate can move by a
-  few hundredths of a percent between runs. Single-threaded programs repeat exactly.
+- Threads take turns in a fixed order. Valgrind runs one thread at a time and switches after a
+  fixed number of blocks; Seabed's change makes the next thread the one that's waited longest,
+  never the one the kernel wakes first. Futex waits and wakes, which mutexes, condition variables,
+  joins and thread pools such as rayon's are built on, are handled inside Valgrind instead of the
+  kernel, and so is the wake when a thread exits. `sched_yield` sends a thread to the back of the
+  queue. A timed wait times out only when no other thread can run. So multi-threaded programs
+  repeat exactly, as single-threaded ones do.
+
+Other blocking calls, such as `read`, `poll` or `nanosleep`, keep the turn while they wait, so a
+program whose threads wait for each other through pipes, sockets or `epoll` hangs. One whose
+threads all wait on futexes that no thread will wake fails with `seabed: every thread is waiting
+on a futex that no thread will wake`. PI futexes and `futex_waitv` aren't supported.
 
 Entropy from elsewhere, such as the clock, can still change an estimate. So can the environment
 when the whole process is counted: the dynamic loader and libc walk every variable before `main`.

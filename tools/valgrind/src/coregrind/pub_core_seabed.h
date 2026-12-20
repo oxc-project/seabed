@@ -51,6 +51,42 @@ extern void VG_(seabed_note_open)  ( Int fd, const HChar* path );
 extern void VG_(seabed_note_close) ( Int fd );
 extern Bool VG_(seabed_is_random_fd) ( Int fd );
 
+//--------------------------------------------------------------------
+// Deterministic thread scheduling. Valgrind runs one client thread at
+// a time; with --seabed-deterministic=yes, which thread runs next never
+// depends on real time either. Runnable threads take turns in a FIFO
+// queue, futex waits and wakes are emulated against that queue instead
+// of blocking in the kernel, and other blocking syscalls keep the turn.
+//--------------------------------------------------------------------
+
+/* Blocks until it's tid's turn. Called before taking the big lock. */
+extern void VG_(seabed_wait_turn) ( ThreadId tid );
+
+/* Hands the turn to the next runnable thread, putting tid back at the
+   end of the queue when requeue is set. Called with the big lock held,
+   just before releasing it. */
+extern void VG_(seabed_pass_turn) ( ThreadId tid, Bool requeue );
+
+/* Queues a thread that clone just created. */
+extern void VG_(seabed_thread_created) ( ThreadId tid );
+
+/* Records tid's clear-child-tid address, which the kernel no longer
+   sees; VG_(seabed_thread_exiting) clears it and wakes a joiner. */
+extern void VG_(seabed_set_clear_tid) ( ThreadId tid, Addr addr );
+extern void VG_(seabed_thread_exiting) ( ThreadId tid );
+
+/* Wakes tid from an emulated futex wait with EINTR, as when the process
+   exits. Returns False if tid wasn't waiting. */
+extern Bool VG_(seabed_interrupt) ( ThreadId tid );
+
+/* Resets the schedule in a forked child, where only `me` survives. */
+extern void VG_(seabed_fork_child) ( ThreadId me );
+
+/* Emulates futex(2). Waits release the turn until a wake. */
+extern SysRes VG_(seabed_futex) ( ThreadId tid, UWord uaddr, UWord op,
+                                  UWord val, UWord timeout_or_val2,
+                                  UWord uaddr2, UWord val3 );
+
 #endif   // __PUB_CORE_SEABED_H
 
 /*--------------------------------------------------------------------*/

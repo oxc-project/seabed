@@ -1,0 +1,7 @@
+ping-pong: 1000 rounds
+changed value: -1 EAGAIN
+zero timeout: -1 ETIMEDOUT
+timeout: -1 ETIMEDOUT
+requeue: moved 2, woke 2
+wake-op: 0, word 7
+turns: 012012012012012

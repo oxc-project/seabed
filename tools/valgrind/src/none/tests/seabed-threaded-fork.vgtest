@@ -1,0 +1,2 @@
+prog: threaded-fork
+vgopts: --seabed-deterministic=yes --fair-sched=yes

@@ -67,7 +67,8 @@ jobs:
           bash tools/valgrind/package.sh "$archive" "$VALGRIND_BUILD"
           bash tools/valgrind/test/smoke.sh "$archive"
           du -h "$archive"
-      # Valgrind's own tests for callgrind, plus the --help output that lists Seabed's option.
+      # Valgrind's own tests for callgrind, the --help output that lists Seabed's options, and
+      # Seabed's deterministic scheduling.
       - name: Valgrind regression tests
         shell: bash
         working-directory: ${{ env.VALGRIND_BUILD }}
@@ -77,7 +78,9 @@ jobs:
           make -j"$(nproc)" -C none/tests check > /dev/null
           # callgrind/tests/bug497723 profiles one of memcheck's test programs.
           make -C memcheck/tests bug445235_ada_demangle > /dev/null
-          perl tests/vg_regtest callgrind none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest
+          # none/tests/seabed-* run futex and thread tests under --seabed-deterministic=yes.
+          perl tests/vg_regtest callgrind none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest \
+            none/tests/seabed-*.vgtest
       # Uploads the smoke test's fixture cycles. Set the SEABED_URL repository variable to enable it.
       - name: Upload to Seabed
         if: vars.SEABED_URL != '' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')

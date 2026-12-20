@@ -1,0 +1,2 @@
+prog: manythreads
+vgopts: --seabed-deterministic=yes --fair-sched=yes
