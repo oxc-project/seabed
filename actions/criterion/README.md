@@ -53,7 +53,8 @@ How it counts:
 | Input        | Default                       | Description                                                          |
 | ------------ | ----------------------------- | -------------------------------------------------------------------- |
 | `benchmarks` | required                      | Criterion bench executables, one per line.                           |
-| `tool`       | `inscount`                    | `inscount` counts instructions; `valgrind` estimates cycles.         |
+| `tools`      | `inscount`                    | The tools to run, separated by spaces, commas or newlines.           |
+| `tool`       |                               | A single tool; the older form of `tools`. Set one or the other.      |
 | `url`        | `https://oxc-seabed.void.app` | The Seabed app to upload to.                                         |
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
 | `exclude`    |                               | Skip benchmarks whose names match this extended regular expression.  |
@@ -68,18 +69,23 @@ seabed-inscount -- path/to/parser-<hash> --test --exact parser/react.development
 
 ## Estimated cycles
 
-With `tool: valgrind`, each benchmark runs under [`seabed-valgrind`](../../tools/valgrind) instead,
+With `valgrind` in `tools`, each benchmark also runs under [`seabed-valgrind`](../../tools/valgrind),
 and Seabed stores the estimated cycles as a separate `cycles` metric. Callgrind simulates the caches,
 so a change that keeps the instruction count but misses the cache more shows up as a regression.
-It runs each benchmark 20 to 50 times slower than inscount. To measure both, use the action twice
-in the same job, once with each tool; the report shows both.
+It runs each benchmark 20 to 50 times slower than inscount. One step runs every listed tool on the
+same build, and the report shows each metric:
 
 ```yaml
       - uses: oxc-project/seabed/actions/criterion@<commit-sha>
         with:
           benchmarks: ${{ steps.build.outputs.benches }}
-          tool: valgrind
+          tools: inscount valgrind
 ```
+
+The step lists and filters the benchmarks once, installs every tool, and counts each benchmark with
+each tool in turn. It uploads only after every tool has counted, so a tool that fails uploads
+nothing. `exclude` and `repeat` apply to every tool. A tool Seabed adds later becomes one more word
+in `tools`.
 
 Everything above applies: the same `callgrind` feature marks each routine, and each benchmark runs in
 its own process. Callgrind's count includes code in shared libraries such as libc, which inscount
