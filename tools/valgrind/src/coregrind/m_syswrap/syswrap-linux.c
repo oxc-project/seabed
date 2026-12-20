@@ -3987,6 +3987,7 @@ PRE(sys_sched_yield)
    PRE_REG_READ0(long, "sys_sched_yield");
    /* Go to the back of the queue of runnable threads. */
    if (VG_(clo_seabed_deterministic)) {
+      *flags &= ~SfMayBlock;
       VG_(vg_yield)();
       SET_STATUS_Success(0);
    }
