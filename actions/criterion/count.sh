@@ -4,18 +4,39 @@ set -euo pipefail
 benchmarks=${SEABED_BENCHMARKS:?pass the benchmarks input}
 repeat=${SEABED_REPEAT:-1}
 exclude=${SEABED_EXCLUDE:-}
-tool=${SEABED_TOOL:-inscount}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
 
-# Each tool reports one number per benchmark, as `seabed.<key>=<n>` on stderr.
-case "$tool" in
-    inscount) bin=seabed-inscount key=instructions metric=instructions unit=instructions ;;
-    valgrind) bin=seabed-valgrind key=cycles metric=cycles unit="estimated cycles" ;;
-    *)
-        echo "::error::tool must be inscount or valgrind, not '$tool'." >&2
+# The tools to run, separated by spaces, commas or newlines. `tool` is the older single-tool input.
+if [[ -n ${SEABED_TOOLS:-} && -n ${SEABED_TOOL:-} ]]; then
+    echo "::error::Set tools or tool, not both." >&2
+    exit 1
+fi
+read -r -a tools <<< "$(tr ',\n' '  ' <<< "${SEABED_TOOLS:-${SEABED_TOOL:-inscount}}")"
+if ((${#tools[@]} == 0)); then
+    echo "::error::tools lists no tools." >&2
+    exit 1
+fi
+duplicate_tools=$(printf '%s\n' "${tools[@]}" | sort | uniq -d)
+if [[ -n $duplicate_tools ]]; then
+    echo "::error::tools lists $(paste -sd, - <<< "$duplicate_tools") more than once." >&2
+    exit 1
+fi
+
+# Every tool Seabed supports. Each reports one number per benchmark as `seabed.<key>=<n>` on stderr,
+# which Seabed stores as <metric>. To add a tool, add it here and pin its release in `install_tool`.
+describe() {
+    case "$1" in
+        inscount) bin=seabed-inscount key=instructions metric=instructions unit=instructions ;;
+        valgrind) bin=seabed-valgrind key=cycles metric=cycles unit="estimated cycles" ;;
+        *) return 1 ;;
+    esac
+}
+for tool in "${tools[@]}"; do
+    if ! describe "$tool"; then
+        echo "::error::Unknown tool '$tool'. Seabed's tools are inscount and valgrind." >&2
         exit 1
-        ;;
-esac
+    fi
+done
 
 # upload.sh checks too, but checking first skips forks and missing permissions before counting.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../upload/oidc.sh"
@@ -37,9 +58,11 @@ if [[ -n $exclude ]]; then
 fi
 
 machine=$(uname -m)
-if ! command -v "$bin" > /dev/null; then
-    # The pinned release of each tool. A tool without one must already be on the path.
-    version=
+# Puts the tool on the path, from its pinned release unless it's there already.
+install_tool() {
+    local tool=$1 version='' arch='' sha256=''
+    describe "$tool"
+    command -v "$bin" > /dev/null && return
     case "$tool/$machine" in
         inscount/x86_64) version=v0.3.0 arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
         inscount/aarch64) version=v0.3.0 arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
@@ -51,22 +74,25 @@ if ! command -v "$bin" > /dev/null; then
         echo "::error::$bin has no release for $machine to install. Put it on the path first." >&2
         exit 1
     fi
-    archive="$bin-$version-linux-$arch.tar.gz"
-    install_dir="$temp/$bin"
+    local archive="$bin-$version-linux-$arch.tar.gz" install_dir="$temp/$bin"
     mkdir -p -- "$install_dir"
     curl --fail --silent --show-error --location --retry 3 -o "$install_dir/$archive" \
         "https://github.com/oxc-project/seabed/releases/download/$tool-$version/$archive"
     echo "$sha256  $install_dir/$archive" | sha256sum --check --quiet -
     tar -xzf "$install_dir/$archive" -C "$install_dir"
     PATH="$install_dir:$PATH"
-fi
+}
+for tool in "${tools[@]}"; do
+    install_tool "$tool"
+done
 
-out=$(mktemp)
-err=$(mktemp)
-counts=$(mktemp)
-trap 'rm -f -- "$out" "$err" "$counts"' EXIT
-# Benchmarks that don't mark their routine, so their counts cover the whole process.
-unmarked=0
+work=$(mktemp -d)
+out="$work/out"
+err="$work/err"
+# The benchmarks to count, as executable<TAB>name, in order.
+selected="$work/selected"
+: > "$selected"
+trap 'rm -rf -- "$work"' EXIT
 # Benchmarks that match `exclude`.
 excluded=0
 
@@ -130,7 +156,35 @@ while IFS= read -r exe; do
     fi
 
     while IFS= read -r name; do
-        echo "::group::$name"
+        printf '%s\t%s\n' "$exe" "$name" >> "$selected"
+    done <<< "$names"
+done <<< "$benchmarks"
+
+duplicates=$(cut -f2 -- "$selected" | sort | uniq -d)
+if [[ -n $duplicates ]]; then
+    echo "::error::Benchmarks listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
+    exit 1
+fi
+
+if [[ -n $exclude ]] && ((excluded == 0)); then
+    echo "::warning::exclude matched no benchmarks: '$exclude'." >&2
+fi
+
+if [[ ! -s $selected ]]; then
+    echo "::error::exclude skipped every benchmark, so there is nothing to upload." >&2
+    exit 1
+fi
+
+# Counts every benchmark with each tool. Uploads wait until every tool has counted, so a tool
+# that fails leaves nothing half uploaded.
+for tool in "${tools[@]}"; do
+    describe "$tool"
+    counts="$work/$tool.tsv"
+    : > "$counts"
+    # Benchmarks that don't mark their routine, so their counts cover the whole process.
+    unmarked=0
+    while IFS=$'\t' read -r exe name; do
+        echo "::group::$name ($tool)"
         first=
         for ((run = 1; run <= repeat; run++)); do
             measure "$exe" "$name"
@@ -150,31 +204,17 @@ while IFS= read -r exe; do
             echo "$name: $first $unit in its routine"
         fi
         printf '%s\t%s\n' "$name" "$first" >> "$counts"
-    done <<< "$names"
-done <<< "$benchmarks"
+    done < "$selected"
 
-duplicates=$(cut -f1 -- "$counts" | sort | uniq -d)
-if [[ -n $duplicates ]]; then
-    echo "::error::Benchmarks listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
-    exit 1
-fi
+    if ((unmarked > 0)); then
+        echo "::warning::$unmarked benchmarks counted their whole process under $bin, setup included. Build them with criterion2's callgrind feature to count only each routine." >&2
+    fi
 
-if [[ -n $exclude ]] && ((excluded == 0)); then
-    echo "::warning::exclude matched no benchmarks: '$exclude'." >&2
-fi
+    jq -Rn --arg metric "$metric" \
+        '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
+        < "$counts" > "$temp/seabed-criterion-$tool.json"
+done
 
-if [[ ! -s $counts ]]; then
-    echo "::error::exclude skipped every benchmark, so there is nothing to upload." >&2
-    exit 1
-fi
-
-if ((unmarked > 0)); then
-    echo "::warning::$unmarked benchmarks counted their whole process, setup included. Build them with criterion2's callgrind feature to count only each routine." >&2
-fi
-
-results="$temp/seabed-criterion.json"
-jq -Rn --arg metric "$metric" \
-    '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
-    < "$counts" > "$results"
-
-SEABED_RESULTS=$results bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"
+for tool in "${tools[@]}"; do
+    SEABED_RESULTS="$temp/seabed-criterion-$tool.json" bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"
+done
