@@ -68,7 +68,11 @@ The tool runs the program with address randomization off and passes Valgrind
 Other blocking calls, such as `read`, `poll` or `nanosleep`, keep the turn while they wait, so a
 program whose threads wait for each other through pipes, sockets or `epoll` hangs. One whose
 threads all wait on futexes that no thread will wake fails with `seabed: every thread is waiting
-on a futex that no thread will wake`. PI futexes and `futex_waitv` aren't supported.
+on a futex that no thread will wake`. PI futexes and `futex_waitv` aren't supported. Futexes are
+kept per process, so one shared with another process through shared memory never wakes. A signal
+sent to a thread that's waiting on a futex may not arrive until the futex is woken, and
+`sigsuspend`, `pause`, `ppoll` and `pselect` hold the turn while they wait for a signal, so they
+can hang. When timed waits run out, the longest-waiting one goes first, not the earliest deadline.
 
 Entropy from elsewhere, such as the clock, can still change an estimate. So can the environment
 when the whole process is counted: the dynamic loader and libc walk every variable before `main`.

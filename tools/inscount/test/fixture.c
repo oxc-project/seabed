@@ -106,7 +106,7 @@ pool_worker(void *arg)
         run_task(index);
 
         pthread_mutex_lock(&pool->lock);
-        if (++pool->finished == pool->tasks)
+        if (++pool->finished == pool->posted)
             pthread_cond_signal(&pool->done);
         pthread_mutex_unlock(&pool->lock);
     }
@@ -143,15 +143,11 @@ run_pool(unsigned workers, unsigned tasks)
         pthread_mutex_lock(&pool.lock);
         pool.posted = tasks * (batch + 1) / 4;
         pthread_cond_broadcast(&pool.wake);
-        /* Waits with a timeout, as a pool that also checks for shutdown would. */
+        /* Waits with a timeout, as a pool that also checks for shutdown would. The deadline is
+         * fixed rather than read from the clock: code that branches on the time counts
+         * differently from run to run. */
         while (pool.finished < pool.posted) {
-            struct timespec deadline;
-            clock_gettime(CLOCK_REALTIME, &deadline);
-            deadline.tv_nsec += 1000000;
-            if (deadline.tv_nsec >= 1000000000) {
-                deadline.tv_sec += 1;
-                deadline.tv_nsec -= 1000000000;
-            }
+            const struct timespec deadline = { .tv_sec = 4102444800, .tv_nsec = 0 };
             pthread_cond_timedwait(&pool.done, &pool.lock, &deadline);
         }
         pthread_mutex_unlock(&pool.lock);

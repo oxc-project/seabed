@@ -14,8 +14,22 @@ mkdir -- "$temp/relocated bundle" "$temp/workload"
 (cd -- "$(dirname -- "$archive")" && sha256sum --check -- "$(basename -- "$archive").sha256")
 tar -xzf "$archive" -C "$temp/relocated bundle"
 cc -O2 -Wall -Wextra -Werror -pthread "$fixture_source" -o "$temp/workload/fixture"
+# Valgrind's regression test for the emulated futexes, run here under the packaged tool too, so a
+# wrong answer shows what it printed.
+futex_test="$test_dir/../src/none/tests/seabed-futex"
+cc -O2 -Wall -Wextra -Werror -pthread "$futex_test.c" -o "$temp/workload/seabed-futex"
 tool="$temp/relocated bundle/seabed-valgrind"
 cd -- "$temp/workload"
+
+"$tool" -- ./seabed-futex > futex.log 2> stderr.log || {
+    cat futex.log stderr.log >&2
+    exit 1
+}
+if ! diff -u -- "$futex_test.stdout.exp" futex.log >&2; then
+    cat stderr.log >&2
+    exit 1
+fi
+echo 'seabed-futex printed what Valgrind'"'"'s regression test expects'
 
 # Runs the tool and sets `cycles`, `instructions` and `sections` from its report.
 measure() {

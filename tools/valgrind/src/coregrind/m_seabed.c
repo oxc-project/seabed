@@ -404,6 +404,7 @@ SysRes VG_(seabed_futex) ( ThreadId tid, UWord uaddr, UWord op_word,
 {
    Int  op = (Int)op_word & ~(VKI_FUTEX_PRIVATE_FLAG | VKI_FUTEX_CLOCK_REALTIME);
    UInt current;
+   UInt i;
 
    sched_init();
    if (uaddr % sizeof(UInt) != 0)
@@ -446,6 +447,14 @@ SysRes VG_(seabed_futex) ( ThreadId tid, UWord uaddr, UWord op_word,
       case VKI_FUTEX_REQUEUE: {
          Int woken = wake(uaddr, (Int)val, 0xFFFFFFFF);
          Int moved = 0;
+         if (uaddr2 == uaddr) {
+            /* Requeueing onto the same word leaves the waiters where they
+               are; count them instead of moving one forever. */
+            for (i = 1; i < VG_N_THREADS && moved < (Int)timeout_or_val2; i++)
+               if (waiters[i].waiting && waiters[i].addr == uaddr)
+                  moved++;
+            return VG_(mk_SysRes_Success)(woken + moved);
+         }
          while (moved < (Int)timeout_or_val2) {
             ThreadId waiter = oldest_waiter(uaddr, 0xFFFFFFFF);
             if (waiter == VG_INVALID_THREADID)
