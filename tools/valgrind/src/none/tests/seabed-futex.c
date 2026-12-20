@@ -111,11 +111,19 @@ static void wake_op(void)
 
 static char order[16];
 static uint32_t position;
+static uint32_t arrived;
+static uint32_t gate;
 
 static void* take_turns(void* arg)
 {
+   (void)arg;
+   /* Creating a thread blocks, so threads start at uneven times. Each takes its number as it
+      arrives and waits at the gate; the wake that opens it queues them in that order. */
+   char id = (char)('0' + __atomic_fetch_add(&arrived, 1, __ATOMIC_ACQ_REL));
+   while (__atomic_load_n(&gate, __ATOMIC_ACQUIRE) == 0)
+      futex(&gate, FUTEX_WAIT_PRIVATE, 0, NULL, NULL, 0);
    for (int i = 0; i < 5; i++) {
-      order[__atomic_fetch_add(&position, 1, __ATOMIC_ACQ_REL)] = (char)('0' + (int)(intptr_t)arg);
+      order[__atomic_fetch_add(&position, 1, __ATOMIC_ACQ_REL)] = id;
       sched_yield();
    }
    return NULL;
@@ -125,7 +133,13 @@ static void turns(void)
 {
    pthread_t threads[3];
    for (int i = 0; i < 3; i++)
-      pthread_create(&threads[i], NULL, take_turns, (void*)(intptr_t)i);
+      pthread_create(&threads[i], NULL, take_turns, NULL);
+   while (__atomic_load_n(&arrived, __ATOMIC_ACQUIRE) < 3)
+      sched_yield();
+   /* A yield after the last arrival lets that thread reach its wait. */
+   sched_yield();
+   __atomic_store_n(&gate, 1, __ATOMIC_RELEASE);
+   futex(&gate, FUTEX_WAKE_PRIVATE, 3, NULL, NULL, 0);
    for (int i = 0; i < 3; i++)
       pthread_join(threads[i], NULL);
    printf("turns: %s\n", order);
