@@ -3,7 +3,7 @@ import { getUser } from "void/auth";
 import { env } from "void/env";
 import { isPublicPath } from "../src/access";
 
-/** Every page and API route needs a signed-in member, except uploads, Void's endpoints and the sign-in flow. */
+/** Every page and API route needs a signed-in member, except uploads, fork announcements, Void's endpoints and the sign-in flow. */
 export default defineMiddleware(async (c, next) => {
   if (isPublicPath(c.req.path) || getUser()) return next();
   // Local development without OAuth credentials skips sign-in. Production builds never do.
