@@ -54,7 +54,7 @@ describe("headline", () => {
 });
 
 describe("renderPullComment", () => {
-  it("renders a section for each architecture", () => {
+  it("puts every architecture in one table", () => {
     const comment = renderPullComment(123, [
       report(
         "amd64",
@@ -71,11 +71,11 @@ describe("renderPullComment", () => {
     expect(comment).toMatchSnapshot();
   });
 
-  function many(nameLength: number): ArchReport[] {
+  function many(nameLength: number, padding = "x"): ArchReport[] {
     const head: Record<string, number> = {};
     const base: Record<string, Baseline> = {};
     for (let index = 0; index < 2000; index++) {
-      const name = `${index}-`.padEnd(nameLength, "x");
+      const name = `${index}-`.padEnd(nameLength, padding);
       head[name] = index % 2 === 0 ? 2000 : 1000;
       base[name] = atBase(1000);
     }
@@ -87,10 +87,12 @@ describe("renderPullComment", () => {
     expect(comment).toContain("<details>");
     expect(comment).toContain("900 more in the [full report]");
     expect(comment).toContain("950 more in the [full report]");
+    expect(comment.match(/<details>/g)).toHaveLength(1);
   });
 
   it("drops the collapsed tables when the comment would still be too long", () => {
-    const comment = renderPullComment(123, many(200));
+    // Escaping doubles each "|", so these rows are as long as a comment row gets.
+    const comment = renderPullComment(123, many(200, "|"));
     expect(comment.length).toBeLessThan(65_536);
     expect(comment).not.toContain("<details>");
     expect(comment).toContain("900 more in the [full report]");
@@ -112,6 +114,19 @@ describe("renderRunReport", () => {
     expect(markdown).toContain("## Seabed instruction counts (amd64)");
     expect(markdown).toContain(`Measured [\`1111111\`](https://github.com/oxc-project/oxc/commit/${MERGE})`);
     expect(markdown).toContain("(2 commits before the base)");
+    expect(markdown).toContain("| Benchmark | Baseline | Measured | Change |");
+  });
+});
+
+describe("measured commits", () => {
+  it("names each architecture's commit when they differ", () => {
+    const amd64 = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
+    const arm64 = report("arm64", { parser: 1000 }, { parser: atBase(1000) });
+    const stale = { ...arm64, run: { ...arm64.run, headSha: OLDER } };
+    const comment = renderPullComment(123, [amd64, stale]);
+    expect(comment).toContain("Measured [`2222222`]");
+    expect(comment).toContain(") on amd64.<br>");
+    expect(comment).toContain("Measured [`4444444`]");
   });
 });
 
@@ -148,10 +163,12 @@ describe("cycles", () => {
     };
   }
 
-  it("renders a section for each metric", () => {
+  it("puts every metric in one table", () => {
     const comment = renderPullComment(123, [withCycles("amd64"), withCycles("arm64")]);
     expect(comment).toContain("Seabed instruction counts and estimated cycles");
-    expect(comment).toContain("#### Estimated cycles");
+    expect(comment).toContain(
+      "| Benchmark | Instructions amd64 | Instructions arm64 | Estimated cycles amd64 | Estimated cycles arm64 |",
+    );
     expect(comment).toContain("&metric=cycles");
     expect(comment).toMatchSnapshot();
   });
