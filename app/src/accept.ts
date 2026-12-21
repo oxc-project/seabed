@@ -5,8 +5,19 @@ import { MAX_ANCESTORS } from "./constants";
 import type { UploadIdentity } from "./oidc";
 import { gitHubApp, runContext, runUrl, scheduleReports } from "./publish";
 import { renderRunReport } from "./report";
-import { findRun, loadComparisons, saveSummaries, upsertMeasurements, upsertRun } from "./runs";
+import {
+  clearMeasurements,
+  findRun,
+  hasTrustedRun,
+  loadComparisons,
+  saveSummaries,
+  upsertMeasurements,
+  upsertRun,
+} from "./runs";
 import type { UploadBody } from "./upload";
+
+/** An upload that Seabed refuses, such as untrusted counts for a commit with trusted ones. */
+export class UploadConflictError extends Error {}
 
 export interface UploadResult {
   url: string;
@@ -23,9 +34,19 @@ export async function acceptUpload(input: {
   /** Development uploads pass ancestry and trees directly instead of asking GitHub. */
   ancestors?: string[];
   trees?: { tree: string | null; baseTree: string | null };
+  /** False for counts from a pull request from a fork. Defaults to true. */
+  trusted?: boolean;
 }): Promise<UploadResult> {
   const { identity, body, origin } = input;
+  const trusted = input.trusted ?? true;
+  // Untrusted counts never mix with trusted ones: a fork can claim a commit that already has
+  // trusted results, such as a merge commit on main whose second parent it reused as its head.
+  if (!trusted && (await hasTrustedRun(identity.repository, identity.sha))) {
+    throw new UploadConflictError(`${identity.sha} already has trusted results`);
+  }
   const existing = await findRun(identity.repository, identity.sha, body.arch);
+  // Trusted counts replace whatever a fork uploaded for the same commit.
+  if (trusted && existing !== undefined && !existing.trusted) await clearMeasurements(existing.id);
   const { baseSha, ancestors, tree, baseTree } =
     input.ancestors !== undefined
       ? {
@@ -54,6 +75,7 @@ export async function acceptUpload(input: {
       baseTree,
       githubRunId: identity.runId,
       githubRunAttempt: identity.runAttempt,
+      trusted,
     },
     now,
   );

@@ -42,3 +42,16 @@ runs:
         SEABED_REPEAT: ${{ inputs.repeat }}
         SEABED_EXCLUDE: ${{ inputs.exclude }}
       run: bash "$GITHUB_ACTION_PATH/count.sh"
+    # Pull requests from forks get no OIDC token, so their counts go to Seabed as an artifact.
+    - if: steps.count.outputs.fork-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.count.outputs.fork-artifact }}
+        path: ${{ steps.count.outputs.fork-dir }}
+        if-no-files-found: error
+        retention-days: 7
+    - if: steps.count.outputs.fork-dir != ''
+      shell: bash
+      env:
+        SEABED_URL: ${{ inputs.url }}
+      run: bash "$GITHUB_ACTION_PATH/../upload/announce.sh"

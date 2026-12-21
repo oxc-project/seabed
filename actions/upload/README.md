@@ -50,7 +50,12 @@ jobs:
   finishes, with whatever its jobs uploaded.
 - The architecture comes from the runner (`amd64` or `arm64`). Seabed only compares runs on the same
   architecture.
-- GitHub doesn't give pull requests from forks an OIDC token, so the action skips them with a notice.
+- GitHub doesn't give pull requests from forks an OIDC token. On those, the action saves the counts
+  as an artifact named `seabed-fork-*`, kept for 7 days, and announces the run to Seabed, which
+  reads the artifact from GitHub once the run finishes. Fork results report on their pull request
+  but never become a baseline, and set no commit status. See
+  [Pull requests from forks](../../app/README.md#pull-requests-from-forks). Give the benchmark job
+  no condition that skips forks; the job needs nothing beyond `pull_request`'s read-only token.
 - The step writes the comparison to the job summary and sets the `url` output to the full report.
 
 | Input     | Default                       | Description                                              |

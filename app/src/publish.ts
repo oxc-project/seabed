@@ -60,6 +60,7 @@ export function runContext(run: Run, origin: string): RunContext {
     headSha: run.headSha,
     baseSha: run.baseSha,
     prNumber: run.prNumber,
+    trusted: run.trusted,
     url: runUrl(origin, run),
   };
 }
@@ -107,7 +108,8 @@ async function workflowFinished(run: Run): Promise<boolean> {
 
 /** Reports the run and the pull requests whose base it measured, such as stacked pull requests above it. */
 async function enqueueReports(run: Run, now: number): Promise<void> {
-  const dependents = await pullRunsOnBase(run, now - BASELINE_REFRESH_WINDOW_MS);
+  // A fork's run is never a baseline, so no other report depends on it.
+  const dependents = run.trusted ? await pullRunsOnBase(run, now - BASELINE_REFRESH_WINDOW_MS) : [];
   const runIds = [run.id, ...dependents.map((pullRun) => pullRun.id)];
   await Promise.all(runIds.map((runId) => queues.report.send({ runId })));
 }
@@ -142,9 +144,10 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
     if ((await publishComment(github, run.repository, run.prNumber, body, now)) === "retry") return "retry";
   }
 
-  // A newer push to the pull request supersedes this run; its own message sets the status.
+  // A newer push to the pull request supersedes this run; its own message sets the status. A fork's
+  // code produced its counts, so its runs set no status that a required check could rely on.
   const isLatest = latest.some((pullRun) => pullRun.id === run.id);
-  if (isLatest && run.headSha !== null) {
+  if (isLatest && run.headSha !== null && run.trusted) {
     const set = await github.setStatus(run.repository, run.headSha, {
       context: `seabed/${run.arch}`,
       ...commitStatus(comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary }))),

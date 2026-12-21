@@ -101,6 +101,33 @@ export function tokenPermissions(granted: Permissions): Permissions {
   return permissions;
 }
 
+/** The fields of a workflow run that Seabed reads. */
+export interface WorkflowRun {
+  id: number;
+  status: string;
+  event: string;
+  head_sha: string;
+  head_branch: string | null;
+  run_attempt: number;
+  repository: { full_name: string };
+  /** Null when the head repository was deleted. */
+  head_repository: { full_name: string } | null;
+}
+
+export interface PullRequest {
+  number: number;
+  head: { sha: string; ref: string; repo: { full_name: string } | null };
+  base: { repo: { full_name: string } };
+}
+
+export interface Artifact {
+  id: number;
+  name: string;
+  size_in_bytes: number;
+  expired: boolean;
+  workflow_run?: { id: number } | null;
+}
+
 interface CachedToken {
   token: string;
   expiresAt: number;
@@ -143,6 +170,50 @@ export class GitHubApp {
   async workflowRunStatus(repository: string, runId: string): Promise<string> {
     const run = await this.request<{ status: string }>(repository, "GET", `/repos/${repository}/actions/runs/${runId}`);
     return run.status;
+  }
+
+  async workflowRun(repository: string, runId: string): Promise<WorkflowRun> {
+    return this.request<WorkflowRun>(repository, "GET", `/repos/${repository}/actions/runs/${runId}`);
+  }
+
+  async pullRequest(repository: string, number: number): Promise<PullRequest> {
+    return this.request<PullRequest>(repository, "GET", `/repos/${repository}/pulls/${number}`);
+  }
+
+  /** The run's artifacts, at most the first 100. */
+  async runArtifacts(repository: string, runId: string): Promise<Artifact[]> {
+    const page = await this.request<{ artifacts: Artifact[] }>(
+      repository,
+      "GET",
+      `/repos/${repository}/actions/runs/${runId}/artifacts?per_page=100`,
+    );
+    return page.artifacts;
+  }
+
+  /**
+   * Downloads an artifact's ZIP archive. GitHub redirects to blob storage, which gets no
+   * Authorization header. Fails when the archive is larger than `maxBytes`.
+   */
+  async downloadArtifact(repository: string, artifactId: number, maxBytes: number): Promise<Uint8Array> {
+    const { token } = await this.installationToken(repository);
+    const path = `/repos/${repository}/actions/artifacts/${artifactId}/zip`;
+    const redirect = await this.fetchImpl(`${this.apiUrl()}${path}`, {
+      method: "GET",
+      redirect: "manual",
+      headers: { ...this.headers(`token ${token}`) },
+    });
+    const location = redirect.headers.get("location");
+    if (redirect.status < 300 || redirect.status >= 400 || location === null) {
+      throw new GitHubError(`GitHub GET ${path} answered ${redirect.status} without a redirect`, redirect.status);
+    }
+    const response = await this.fetchImpl(location, { headers: { "User-Agent": USER_AGENT } });
+    if (!response.ok)
+      throw new GitHubError(`Downloading artifact ${artifactId} failed with ${response.status}`, response.status);
+    const declared = Number(response.headers.get("content-length") ?? "0");
+    if (declared > maxBytes) throw new GitHubError(`Artifact ${artifactId} is larger than ${maxBytes} bytes`, 413);
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (data.length > maxBytes) throw new GitHubError(`Artifact ${artifactId} is larger than ${maxBytes} bytes`, 413);
+    return data;
   }
 
   async createComment(repository: string, issue: number, body: string): Promise<number> {
@@ -217,15 +288,24 @@ export class GitHubApp {
     return this.call<T>(method, path, `token ${token}`, body);
   }
 
+  private apiUrl(): string {
+    return (this.config.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
+  }
+
+  private headers(authorization: string): Record<string, string> {
+    return {
+      Accept: "application/vnd.github+json",
+      Authorization: authorization,
+      "User-Agent": USER_AGENT,
+      "X-GitHub-Api-Version": "2022-11-28",
+    };
+  }
+
   private async call<T>(method: string, path: string, authorization: string, body?: unknown): Promise<T> {
-    const api = (this.config.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
-    const response = await this.fetchImpl(`${api}${path}`, {
+    const response = await this.fetchImpl(`${this.apiUrl()}${path}`, {
       method,
       headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: authorization,
-        "User-Agent": USER_AGENT,
-        "X-GitHub-Api-Version": "2022-11-28",
+        ...this.headers(authorization),
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),

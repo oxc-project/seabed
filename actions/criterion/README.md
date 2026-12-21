@@ -48,7 +48,10 @@ How it counts:
 - The benchmarks run from the step's working directory, which is the checkout by default.
 - The action uses `seabed-inscount` from the path when it's there. Otherwise it installs v0.3.0 and
   checks the archive's SHA-256.
-- Pull requests from forks are skipped with a notice, before anything is counted.
+- Pull requests from forks are counted too. Their job gets no OIDC token, so the step saves every
+  tool's counts as one `seabed-fork-*` artifact and announces the run, as the
+  [upload action](../upload#readme) describes. Seabed reports them on the pull request, but they
+  never become a baseline.
 
 | Input        | Default                       | Description                                                          |
 | ------------ | ----------------------------- | -------------------------------------------------------------------- |

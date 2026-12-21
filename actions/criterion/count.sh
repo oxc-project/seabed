@@ -38,9 +38,13 @@ for tool in "${tools[@]}"; do
     fi
 done
 
-# upload.sh checks too, but checking first skips forks and missing permissions before counting.
+# upload.sh checks too, but checking first fails on missing permissions before counting. A fork's
+# tools all save into one directory, which the action uploads as one artifact.
 source "$(dirname -- "${BASH_SOURCE[0]}")/../upload/oidc.sh"
-seabed_require_oidc
+seabed_auth_mode
+if [[ $seabed_mode == fork ]]; then
+    seabed_fork_dir
+fi
 
 if [[ ! $repeat =~ ^[1-9][0-9]*$ ]]; then
     echo "::error::repeat must be a positive integer, not '$repeat'." >&2
