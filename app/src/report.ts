@@ -1,6 +1,6 @@
 import { METRICS, type Arch, type Metric } from "./constants";
 import { THRESHOLD, type Comparison, type MetricComparison, type Row, type Summary } from "./compare";
-import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, plural, shortSha } from "./format";
+import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, formatList, plural, shortSha } from "./format";
 
 export const COMMENT_MARKER = "<!-- seabed-report -->";
 
@@ -33,7 +33,7 @@ function title(reports: readonly ArchReport[]): string {
   const measured = METRICS.filter((metric) =>
     reports.some((report) => report.comparisons.some((entry) => entry.metric === metric)),
   );
-  return `Seabed ${(measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]).join(" and ")}`;
+  return `Seabed ${formatList((measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]))}`;
 }
 
 export function headline(reports: readonly ArchReport[], prNumber: number | null): string {

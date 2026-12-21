@@ -124,9 +124,10 @@ issued with audience `seabed`:
 }
 ```
 
-`metric` is `instructions` (the default) or `cycles`, for estimated cycles from
-`tools/valgrind`. A run keeps each metric separately and compares it only against the same metric,
-so instruction counts and estimated cycles for one commit can come from separate uploads.
+`metric` is `instructions` (the default), `cycles`, for estimated cycles from `tools/valgrind`, or
+`size`, for the sizes of built files in bytes from the [size action](../actions/size). A run keeps
+each metric separately and compares it only against the same metric, so instruction counts,
+estimated cycles and binary sizes for one commit can come from separate uploads.
 
 `POST /api/v1/fork-runs`, unauthenticated, announces a fork's workflow run, which Seabed reads from
 GitHub once it finishes. It answers 202 when it schedules the run, 200 when the run was already

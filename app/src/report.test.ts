@@ -219,6 +219,37 @@ describe("cycles", () => {
   });
 });
 
+describe("binary sizes", () => {
+  it("lists three metrics in the title and gives sizes their own column", () => {
+    const instructions = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
+    const withSizes: ArchReport = {
+      ...instructions,
+      comparisons: [
+        ...instructions.comparisons,
+        { metric: "cycles", comparison: comparisonOf({ parser: 1400 }, { parser: atBase(1400) }) },
+        { metric: "size", comparison: comparisonOf({ oxlint: 10_300_000 }, { oxlint: atBase(10_000_000) }) },
+      ],
+    };
+    const comment = renderPullComment(123, [withSizes]);
+    expect(comment).toContain("## Seabed instruction counts, estimated cycles, and binary sizes\n");
+    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | Binary size |");
+    expect(comment).toContain("| `oxlint` |  |  | 🔴 **+3.00%** |");
+    expect(comment).toContain("&metric=size");
+  });
+
+  it("shows exact byte counts for a run that measured only sizes", () => {
+    const run = report("amd64", {}, {}).run;
+    const markdown = renderRunReport({
+      run,
+      comparisons: [
+        { metric: "size", comparison: comparisonOf({ oxlint: 10_050_000 }, { oxlint: atBase(10_000_000) }) },
+      ],
+    });
+    expect(markdown).toContain("## Seabed binary sizes\n");
+    expect(markdown).toContain("| `oxlint` | 10,000,000 | 10,050,000 | +0.50% |");
+  });
+});
+
 describe("runs from forks", () => {
   it("notes that a fork's counts never become a baseline", () => {
     const trusted = report("amd64", { parser: 1100 }, { parser: atBase(1000) });
