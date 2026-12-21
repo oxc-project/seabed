@@ -61,15 +61,16 @@ export function headline(reports: readonly ArchReport[], prNumber: number | null
 /** The report for a single upload, used in the API response and the job summary. */
 export function renderRunReport(report: ArchReport): string {
   return [
-    `## ${title([report])} (${report.run.arch})`,
+    // Most runs are amd64, so only another architecture is worth naming.
+    `## ${title([report])}${report.run.arch === "amd64" ? "" : ` (${report.run.arch})`}`,
     "",
     `**${headline([report], report.run.prNumber)}**`,
     "",
-    renderSection(report, { heading: false, compact: false }),
+    renderBody([report], false),
   ].join("\n");
 }
 
-/** One sticky comment per pull request, with a section for each architecture. */
+/** One sticky comment per pull request, with every architecture and metric in one table. */
 export function renderPullComment(prNumber: number, reports: readonly ArchReport[]): string {
   const full = pullComment(prNumber, reports, false);
   return full.length <= MAX_COMMENT_LENGTH ? full : pullComment(prNumber, reports, true);
@@ -82,7 +83,7 @@ function pullComment(prNumber: number, reports: readonly ArchReport[], compact: 
     "",
     `**${headline(reports, prNumber)}**`,
     "",
-    ...reports.map((report) => renderSection(report, { heading: true, compact })),
+    renderBody(reports, compact),
   ].join("\n");
 }
 
@@ -114,40 +115,150 @@ function summaryStatus(summary: Summary): CommitStatus {
   };
 }
 
-function renderSection(report: ArchReport, options: { heading: boolean; compact: boolean }): string {
-  const { run, comparisons } = report;
-  const lines: string[] = [];
-  if (options.heading) lines.push(`### ${run.arch}`, "");
-  if (comparisons.length === 1) {
-    const [{ metric, comparison }] = comparisons;
-    lines.push(...hardBreaks([measuredLine(run), ...baselineLines(run, comparison)]), "");
-    lines.push(...metricTables(comparison, metricUrl(run.url, metric), options.compact));
-  } else {
-    lines.push(measuredLine(run), "");
-    for (const { metric, comparison } of comparisons) {
-      const url = metricUrl(run.url, metric);
-      lines.push(`${options.heading ? "####" : "###"} ${METRIC_LABEL[metric]}`, "");
-      lines.push(...hardBreaks(baselineLines(run, comparison)), "");
-      lines.push(...metricTables(comparison, url, options.compact));
-      lines.push(`[View the full ${METRIC_NOUN[metric]}](${url})`, "");
-    }
-  }
-  if (comparisons.length === 1) lines.push(`[View the full report](${run.url})`, "");
-  return lines.join("\n");
+/** One column of the table: a metric measured on one architecture. */
+interface Column {
+  label: string;
+  url: string;
+  comparison: Comparison;
+  rows: ReadonlyMap<string, Row>;
 }
 
-function metricTables(comparison: Comparison, url: string, compact: boolean): string[] {
-  const lines: string[] = [];
-  const changed = comparison.rows.filter((row) => row.status === "regressed" || row.status === "improved");
-  if (changed.length > 0) {
-    lines.push(...table(changed, MAX_CHANGED_ROWS, url), "");
+/** A benchmark's row in the table, with its result in each column. */
+interface Line {
+  benchmark: string;
+  cells: (Row | undefined)[];
+}
+
+function renderBody(reports: readonly ArchReport[], compact: boolean): string {
+  const columns = columnsOf(reports);
+  const lines = linesOf(columns);
+  const changed = lines.filter((line) => line.cells.some((cell) => cell !== undefined && isChanged(cell)));
+  const others = lines.filter((line) => !changed.includes(line));
+  // With a single column there's room for the counts themselves.
+  const detailed = columns.length === 1;
+  const url = reports[0]?.run.url ?? "";
+
+  const out: string[] = [...hardBreaks([...measuredLines(reports), baselineLine(reports)]), ""];
+  out.push(...table(columns, changed, MAX_CHANGED_ROWS, url, detailed, true), "");
+  if (!compact && others.length > 0) {
+    out.push(`<details><summary>${othersLabel(others)}</summary>`, "");
+    out.push(...table(columns, others, MAX_DETAIL_ROWS, url, detailed, false), "", "</details>", "");
   }
-  if (!compact) {
-    lines.push(...details(comparison.rows, "new", "new", url));
-    lines.push(...details(comparison.rows, "not-measured", "not measured in this run", url));
-    lines.push(...details(comparison.rows, "unchanged", "unchanged", url));
+  out.push(fullReportLinks(columns), "");
+  return out.join("\n");
+}
+
+/** Columns in `METRICS` order, then architecture order. Labels name only what varies. */
+function columnsOf(reports: readonly ArchReport[]): Column[] {
+  const metrics = METRICS.filter((metric) =>
+    reports.some((report) => report.comparisons.some((entry) => entry.metric === metric)),
+  );
+  const columns: Column[] = [];
+  for (const metric of metrics) {
+    for (const report of reports) {
+      const entry = report.comparisons.find((candidate) => candidate.metric === metric);
+      if (entry === undefined) continue;
+      const parts = [metrics.length > 1 ? METRIC_LABEL[metric] : null, reports.length > 1 ? report.run.arch : null];
+      columns.push({
+        label: parts.filter((part) => part !== null).join(" ") || METRIC_LABEL[metric],
+        url: metricUrl(report.run.url, metric),
+        comparison: entry.comparison,
+        rows: new Map(entry.comparison.rows.map((row) => [row.benchmark, row])),
+      });
+    }
   }
-  return lines;
+  return columns;
+}
+
+/** Every benchmark once, regressions first, then improvements, each by its largest change. */
+function linesOf(columns: readonly Column[]): Line[] {
+  const names = new Set<string>();
+  for (const column of columns) for (const row of column.comparison.rows) names.add(row.benchmark);
+  const lines = [...names].map((benchmark) => ({
+    benchmark,
+    cells: columns.map((column) => column.rows.get(benchmark)),
+  }));
+  const rank = (line: Line) => {
+    const statuses = line.cells.map((cell) => cell?.status);
+    return statuses.includes("regressed") ? 0 : statuses.includes("improved") ? 1 : 2;
+  };
+  const magnitude = (line: Line) => Math.max(0, ...line.cells.map((cell) => Math.abs(cell?.change ?? 0)));
+  return lines.sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      magnitude(b) - magnitude(a) ||
+      (a.benchmark < b.benchmark ? -1 : a.benchmark > b.benchmark ? 1 : 0),
+  );
+}
+
+function isChanged(row: Row): boolean {
+  return row.status === "regressed" || row.status === "improved";
+}
+
+/** Names the collapsed benchmarks, calling out any that are new or weren't run. */
+function othersLabel(others: readonly Line[]): string {
+  const count = (status: Row["status"]) =>
+    others.filter((line) => line.cells.some((cell) => cell?.status === status)).length;
+  const notes = [`${count("new")} new`, `${count("not-measured")} not run`].filter((note) => !note.startsWith("0 "));
+  if (notes.length === 0) return plural(others.length, "unchanged benchmark");
+  return `${plural(others.length, "other benchmark")} (${notes.join(", ")})`;
+}
+
+function table(
+  columns: readonly Column[],
+  lines: readonly Line[],
+  limit: number,
+  url: string,
+  detailed: boolean,
+  geomean: boolean,
+): string[] {
+  const out: string[] = [];
+  if (detailed) {
+    out.push("| Benchmark | Baseline | Measured | Change |", "| --- | ---: | ---: | ---: |");
+  } else {
+    out.push(
+      `| Benchmark | ${columns.map((column) => column.label).join(" | ")} |`,
+      `| --- |${" ---: |".repeat(columns.length)}`,
+    );
+  }
+  for (const line of lines.slice(0, limit)) {
+    const cells = line.cells.map(changeCell);
+    if (detailed) {
+      const row = line.cells[0];
+      const base = row?.base == null ? "" : formatCount(row.base.value);
+      const head = row?.head == null ? "" : formatCount(row.head);
+      out.push(`| ${code(line.benchmark)} | ${base} | ${head} | ${cells[0]} |`);
+    } else {
+      out.push(`| ${code(line.benchmark)} | ${cells.join(" | ")} |`);
+    }
+  }
+  if (geomean && columns.some((column) => column.comparison.summary.geomeanChange !== null)) {
+    const means = columns.map(({ comparison: { summary } }) =>
+      summary.geomeanChange === null ? "" : `_${formatChange(summary.geomeanChange)}_`,
+    );
+    out.push(detailed ? `| _Geometric mean_ | | | ${means[0]} |` : `| _Geometric mean_ | ${means.join(" | ")} |`);
+  }
+  if (lines.length > limit) {
+    out.push("", `${lines.length - limit} more in the [full report](${url}).`);
+  }
+  if (out.length === 2) return [];
+  return out;
+}
+
+function changeCell(row: Row | undefined): string {
+  if (row === undefined) return "";
+  if (row.status === "new") return "new";
+  if (row.status === "not-measured") return "not run";
+  if (row.change === null) return "";
+  const text = formatChange(row.change);
+  if (row.status === "regressed") return `🔴 **${text}**`;
+  if (row.status === "improved") return `🟢 **${text}**`;
+  return text;
+}
+
+function fullReportLinks(columns: readonly Column[]): string {
+  if (columns.length === 1) return `[View the full report](${columns[0].url})`;
+  return `Full reports: ${columns.map((column) => `[${column.label}](${column.url})`).join(" · ")}`;
 }
 
 /** The run page shows instructions unless the link asks for another metric. */
@@ -159,11 +270,18 @@ function commitLink(run: RunContext, sha: string): string {
   return `[\`${shortSha(sha)}\`](https://github.com/${run.repository}/commit/${sha})`;
 }
 
-function measuredLine(run: RunContext): string {
+function measuredText(run: RunContext): string {
   if (run.prNumber !== null && run.headSha !== null && run.baseSha !== null) {
-    return `Measured ${commitLink(run, run.headSha)} merged into ${commitLink(run, run.baseSha)}.`;
+    return `${commitLink(run, run.headSha)} merged into ${commitLink(run, run.baseSha)}`;
   }
-  return `Measured ${commitLink(run, run.sha)}.`;
+  return commitLink(run, run.sha);
+}
+
+/** One line when every architecture measured the same commit, which is the usual case. */
+function measuredLines(reports: readonly ArchReport[]): string[] {
+  const texts = reports.map((report) => measuredText(report.run));
+  if (new Set(texts).size <= 1) return texts.length === 0 ? [] : [`Measured ${texts[0]}.`];
+  return reports.map((report, index) => `Measured ${texts[index]} on ${report.run.arch}.`);
 }
 
 /** Separate lines render as one paragraph unless they end with a hard break. */
@@ -171,26 +289,17 @@ function hardBreaks(lines: readonly string[]): string[] {
   return lines.map((line, index) => (index < lines.length - 1 ? `${line}<br>` : line));
 }
 
-function baselineLines(run: RunContext, comparison: Comparison): string[] {
-  const link = (sha: string) => commitLink(run, sha);
-  const lines: string[] = [];
-  const baselines = baselineCommits(comparison.rows);
-  if (baselines.length === 0) {
-    lines.push("No baseline found.");
-  } else {
-    const [nearest, ...others] = baselines;
-    let text = `Baseline: ${link(nearest.sha)}`;
-    if (nearest.depth > 0) text += ` (${plural(nearest.depth, "commit")} before the base)`;
-    if (others.length > 0) text += ` and ${plural(others.length, "older commit")} for some benchmarks`;
-    lines.push(`${text}.`);
-  }
-
-  const { geomeanChange } = comparison.summary;
-  if (geomeanChange !== null) {
-    const compared = comparison.rows.filter((row) => row.head !== null && row.base !== null).length;
-    lines.push(`Geometric mean: ${formatChange(geomeanChange)} across ${plural(compared, "benchmark")}.`);
-  }
-  return lines;
+function baselineLine(reports: readonly ArchReport[]): string {
+  const run = reports[0]?.run;
+  const baselines = baselineCommits(
+    reports.flatMap((report) => report.comparisons.flatMap((entry) => entry.comparison.rows)),
+  );
+  if (run === undefined || baselines.length === 0) return "No baseline found.";
+  const [nearest, ...others] = baselines;
+  let text = `Compared with ${commitLink(run, nearest.sha)}`;
+  if (nearest.depth > 0) text += ` (${plural(nearest.depth, "commit")} before the base)`;
+  if (others.length > 0) text += ` and ${plural(others.length, "older commit")} for some benchmarks`;
+  return `${text}.`;
 }
 
 function baselineCommits(rows: readonly Row[]): { sha: string; depth: number }[] {
@@ -199,38 +308,6 @@ function baselineCommits(rows: readonly Row[]): { sha: string; depth: number }[]
     if (row.base !== null) bySha.set(row.base.sha, row.base.depth);
   }
   return [...bySha].map(([sha, depth]) => ({ sha, depth })).sort((a, b) => a.depth - b.depth);
-}
-
-function details(rows: readonly Row[], status: Row["status"], label: string, url: string): string[] {
-  const matching = rows.filter((row) => row.status === status);
-  if (matching.length === 0) return [];
-  return [
-    `<details><summary>${matching.length} ${label}</summary>`,
-    "",
-    ...table(matching, MAX_DETAIL_ROWS, url),
-    "",
-    "</details>",
-    "",
-  ];
-}
-
-function table(rows: readonly Row[], limit: number, url: string): string[] {
-  const lines = ["| Benchmark | Baseline | Measured | Change |", "| --- | ---: | ---: | ---: |"];
-  for (const row of rows.slice(0, limit)) {
-    const base = row.base === null ? "" : formatCount(row.base.value);
-    const head = row.head === null ? "" : formatCount(row.head);
-    lines.push(`| ${code(row.benchmark)} | ${base} | ${head} | ${changeCell(row)} |`);
-  }
-  if (rows.length > limit) {
-    lines.push("", `${rows.length - limit} more in the [full report](${url}).`);
-  }
-  return lines;
-}
-
-function changeCell(row: Row): string {
-  if (row.change === null) return "";
-  const text = formatChange(row.change);
-  return row.status === "regressed" || row.status === "improved" ? `**${text}**` : text;
 }
 
 function code(name: string): string {
