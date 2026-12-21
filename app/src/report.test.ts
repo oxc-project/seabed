@@ -111,7 +111,7 @@ describe("renderRunReport", () => {
       ],
     };
     const markdown = renderRunReport(pushReport);
-    expect(markdown).toContain("## Seabed instruction counts (amd64)");
+    expect(markdown).toContain("## Seabed instruction counts\n");
     expect(markdown).toContain(`Measured [\`1111111\`](https://github.com/oxc-project/oxc/commit/${MERGE})`);
     expect(markdown).toContain("(2 commits before the base)");
     expect(markdown).toContain("| Benchmark | Baseline | Measured | Change |");
@@ -173,6 +173,17 @@ describe("cycles", () => {
     expect(comment).toMatchSnapshot();
   });
 
+  it("leaves the architecture out when only one reported", () => {
+    const comment = renderPullComment(123, [withCycles("amd64")]);
+    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles |");
+    expect(comment).not.toContain("amd64 ");
+    expect(comment).toMatchSnapshot();
+  });
+
+  it("names a run's architecture when it isn't amd64", () => {
+    expect(renderRunReport(withCycles("arm64"))).toContain("## Seabed instruction counts and estimated cycles (arm64)");
+  });
+
   it("counts a benchmark once when several metrics changed", () => {
     expect(headline([withCycles("amd64")], 123)).toBe("Merging #123 will regress 1 benchmark and improve 1.");
   });
@@ -183,7 +194,7 @@ describe("cycles", () => {
       run,
       comparisons: [{ metric: "cycles", comparison: comparisonOf({ parser: 100 }, { parser: atBase(100) }) }],
     });
-    expect(markdown).toContain("## Seabed estimated cycles (amd64)");
+    expect(markdown).toContain("## Seabed estimated cycles\n");
   });
 
   it("fails the status when any metric regressed", () => {

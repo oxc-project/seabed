@@ -61,7 +61,8 @@ export function headline(reports: readonly ArchReport[], prNumber: number | null
 /** The report for a single upload, used in the API response and the job summary. */
 export function renderRunReport(report: ArchReport): string {
   return [
-    `## ${title([report])} (${report.run.arch})`,
+    // Most runs are amd64, so only another architecture is worth naming.
+    `## ${title([report])}${report.run.arch === "amd64" ? "" : ` (${report.run.arch})`}`,
     "",
     `**${headline([report], report.run.prNumber)}**`,
     "",
