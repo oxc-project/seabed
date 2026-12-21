@@ -1,0 +1,22 @@
+{
+  "name": "oxc-seabed",
+  "url": "https://github.com/oxc-project/seabed",
+  "description": "Benchmark reports for pull requests: Seabed compares each pull request's instruction counts and estimated cycles with its base, and comments on the pull request.",
+  "public": true,
+  "hook_attributes": {
+    "url": "https://oxc-seabed.void.app/",
+    "active": false
+  },
+  "callback_urls": ["https://oxc-seabed.void.app/api/auth/callback/github"],
+  "request_oauth_on_install": false,
+  "setup_on_update": false,
+  "default_permissions": {
+    "actions": "read",
+    "contents": "read",
+    "metadata": "read",
+    "pull_requests": "write",
+    "statuses": "write",
+    "members": "read"
+  },
+  "default_events": []
+}
