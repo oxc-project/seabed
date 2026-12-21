@@ -176,9 +176,10 @@ async function publishComment(
       await github.updateComment(repository, claim.row.commentId, body);
       return "done";
     } catch (error) {
-      // Someone deleted the comment; post a new one.
-      if (!(error instanceof GitHubError && error.status === 404)) throw error;
-      logger.warn("seabed.comment.recreate", { repository, prNumber });
+      // Someone deleted the comment (404), or another app wrote it (403), as when Seabed moves to
+      // a new GitHub App; post a new one, which Seabed updates from then on.
+      if (!(error instanceof GitHubError && (error.status === 404 || error.status === 403))) throw error;
+      logger.warn("seabed.comment.recreate", { repository, prNumber, status: error.status });
     }
   }
   const commentId = await github.createComment(repository, prNumber, body);

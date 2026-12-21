@@ -163,8 +163,9 @@ One-time setup:
      --executor github_actions --workflow .github/workflows/app.yml
    ```
 
-2. Seabed reports through a GitHub App; oxc-project uses its existing oxc-guard app (ID 3400036).
-   The app needs these repository permissions:
+2. Seabed reports through its own GitHub App, [oxc-seabed](https://github.com/apps/oxc-seabed)
+   (ID 6321592), owned by oxc-project. [`github-app.json`](github-app.json) is its manifest:
+   these repository permissions, no webhook, and the sign-in callback URL.
    - Pull requests: read and write
    - Contents: read
    - Metadata: read
@@ -177,24 +178,35 @@ One-time setup:
    - Members: read, to check that whoever signs in belongs to the organization. Without it,
      nobody can sign in.
 
-   Each installation token Seabed creates is limited to one repository and these permissions. The
-   private key still carries all of the app's access, so generate one just for Seabed on the app's
-   settings page, where it can be revoked on its own, and store it with the app ID:
+   The app is public so any organization in `SEABED_ALLOWED_OWNERS` can install it; installing it
+   elsewhere gives nobody access, since uploads and sign-in check that list. To recreate it, post
+   the manifest through GitHub's
+   [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+   and exchange the code for its ID, private key and OAuth credentials.
+
+   Each installation token Seabed creates is limited to one repository and these permissions. Store
+   the app ID and private key:
 
    ```sh
-   pnpm void secret put GITHUB_APP_ID=3400036
-   pnpm void secret put GITHUB_APP_PRIVATE_KEY < path/to/downloaded-key.pem
+   pnpm void secret put GITHUB_APP_ID=6321592 --project oxc-seabed
+   pnpm void secret put GITHUB_APP_PRIVATE_KEY --project oxc-seabed < path/to/private-key.pem
    ```
 
-3. Sign-in uses the same app's OAuth credentials. On the app's settings page, add the callback URL
-   `https://oxc-seabed.void.app/api/auth/callback/github`, generate a client secret, and store both:
+3. Sign-in uses the same app's OAuth credentials:
 
    ```sh
-   pnpm void secret put AUTH_GITHUB_CLIENT_ID=<the app's client ID>
-   pnpm void secret put AUTH_GITHUB_CLIENT_SECRET   # paste the client secret when asked
+   pnpm void secret put AUTH_GITHUB_CLIENT_ID=<the app's client ID> --project oxc-seabed
+   pnpm void secret put AUTH_GITHUB_CLIENT_SECRET --project oxc-seabed   # paste it when asked
    ```
 
    Without them, nobody can sign in, but uploads keep working.
+
+   To serve another organization, install the app there with access to the benchmarked
+   repositories and add the organization to `SEABED_ALLOWED_OWNERS`:
+
+   ```sh
+   pnpm void secret put SEABED_ALLOWED_OWNERS=oxc-project,rolldown --project oxc-seabed
+   ```
 
 4. Set the `SEABED_URL` repository variable to `https://oxc-seabed.void.app` so the inscount
    workflow uploads its smoke-test counts.
