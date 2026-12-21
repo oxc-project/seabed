@@ -92,6 +92,7 @@
 #include "pub_core_debuginfo.h"     // VG_(di_notify_pdb_debuginfo)
 #include "priv_sched-lock.h"
 #include "pub_core_scheduler.h"     // self
+#include "pub_core_seabed.h"
 #include "pub_core_redir.h"
 #include "libvex_emnote.h"          // VexEmNote
 
@@ -304,6 +305,15 @@ const HChar* name_of_sched_event ( UInt event )
 ThreadId VG_(alloc_ThreadState) ( void )
 {
    Int i;
+   if (VG_(clo_seabed_deterministic)) {
+      /* An exited thread's slot frees up when its OS thread finishes, at a
+         time of the kernel's choosing. Wait for those, so the new thread
+         gets the same ThreadId on every run. */
+      for (i = 1; i < VG_N_THREADS; i++) {
+         while (VG_(threads)[i].status == VgTs_Zombie)
+            VG_(do_syscall0)(__NR_sched_yield);
+      }
+   }
    for (i = 1; i < VG_N_THREADS; i++) {
       if (VG_(threads)[i].status == VgTs_Empty) {
          VG_(threads)[i].status = VgTs_Init;
@@ -339,6 +349,11 @@ void VG_(acquire_BigLock)(ThreadId tid, const HChar* who)
       print_sched_event(tid, buf);
    }
 #endif
+
+   /* With --seabed-deterministic, wait for this thread's turn first, so
+      threads run in an order that doesn't depend on real time. */
+   if (VG_(clo_seabed_deterministic))
+      VG_(seabed_wait_turn)(tid);
 
    /* First, acquire the_BigLock.  We can't do anything else safely
       prior to this point.  Even doing debug printing prior to this
@@ -399,6 +414,11 @@ void VG_(release_BigLock)(ThreadId tid, ThreadStatus sleepstate,
       print_sched_event(tid, buf);
    }
 
+   /* A yielding thread goes to the back of the queue; one waiting on an
+      emulated futex runs again when it's woken. */
+   if (VG_(clo_seabed_deterministic))
+      VG_(seabed_pass_turn)(tid, sleepstate == VgTs_Yielding);
+
    /* Release the_BigLock; this will reschedule any runnable
       thread. */
    VG_(release_BigLock_LL)(NULL);
@@ -453,6 +473,9 @@ void VG_(exit_thread)(ThreadId tid)
    if (VG_(clo_trace_sched))
       print_sched_event(tid, "release lock in VG_(exit_thread)");
 
+   if (VG_(clo_seabed_deterministic))
+      VG_(seabed_pass_turn)(tid, False);
+
    VG_(release_BigLock_LL)(NULL);
 }
 
@@ -463,6 +486,11 @@ void VG_(get_thread_out_of_syscall)(ThreadId tid)
 {
    vg_assert(VG_(is_valid_tid)(tid));
    vg_assert(!VG_(is_running_thread)(tid));
+
+   /* A thread in an emulated futex wait isn't in the kernel, so wake it
+      through the schedule instead of with a signal. */
+   if (VG_(clo_seabed_deterministic) && VG_(seabed_interrupt)(tid))
+      return;
 
    if (VG_(threads)[tid].status == VgTs_WaitSys) {
       if (VG_(clo_trace_signals)) {
@@ -658,6 +686,9 @@ static void sched_fork_cleanup(ThreadId me)
          VG_(clear_syscallInfo)(tid);
       }
    }
+
+   if (VG_(clo_seabed_deterministic))
+      VG_(seabed_fork_child)(me);
 
    /* re-init and take the sema */
    deinit_BigLock();

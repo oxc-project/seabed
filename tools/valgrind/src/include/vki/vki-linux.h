@@ -1347,6 +1347,9 @@ struct  vki_seminfo {
 #define VKI_EWOULDBLOCK		VKI_EAGAIN
 
 #define VKI_ELOOP 40
+#if !defined(VGA_mips32) && !defined(VGA_mips64) && !defined(VGA_nanomips)
+#define VKI_ETIMEDOUT 110 /* Connection timed out; 145 on MIPS */
+#endif
 
 //----------------------------------------------------------------------
 // From linux-2.6.8.1/include/linux/wait.h

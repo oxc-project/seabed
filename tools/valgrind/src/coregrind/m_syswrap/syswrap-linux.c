@@ -209,6 +209,9 @@ static void run_a_thread_NORETURN ( Word tidW )
 
       /* OK, thread is dead, but others still exist.  Just exit. */
 
+      if (VG_(clo_seabed_deterministic))
+         VG_(seabed_thread_exiting)(tid);
+
       /* This releases the run lock */
       VG_(exit_thread)(tid);
       vg_assert(tst->status == VgTs_Zombie);
@@ -709,6 +712,14 @@ static SysRes do_clone ( ThreadId ptid,
    }
    flags &= ~VKI_CLONE_SETTLS;
 
+   /* The schedule, not the kernel, clears the tid and wakes a joiner when
+      the thread exits, so the joiner runs again at a fixed point. */
+   if (VG_(clo_seabed_deterministic)) {
+      VG_(seabed_set_clear_tid)(ctid, (flags & VKI_CLONE_CHILD_CLEARTID)
+                                         ? (Addr)child_tidptr : 0);
+      flags &= ~VKI_CLONE_CHILD_CLEARTID;
+   }
+
    /* start the thread with everything blocked */
    VG_(sigprocmask)(VKI_SIG_SETMASK, &blockall, &savedmask);
 
@@ -717,6 +728,9 @@ static SysRes do_clone ( ThreadId ptid,
                             child_tidptr, parent_tidptr);
 
    VG_(sigprocmask)(VKI_SIG_SETMASK, &savedmask, NULL);
+
+   if (VG_(clo_seabed_deterministic) && !sr_isError(res))
+      VG_(seabed_thread_created)(ctid);
 
   out:
    if (sr_isError(res)) {
@@ -1702,6 +1716,12 @@ static void futex_pre_helper ( ThreadId tid, SyscallArgLayout* layout,
       ARG6 - int val3				CMP_REQUEUE
     */
 
+   if (VG_(clo_seabed_deterministic)) {
+      SET_STATUS_from_SysRes(
+         VG_(seabed_futex)(tid, ARG1, ARG2, ARG3, ARG4, ARG5, ARG6));
+      return;
+   }
+
    switch(ARG2 & ~(VKI_FUTEX_PRIVATE_FLAG|VKI_FUTEX_CLOCK_REALTIME)) {
    case VKI_FUTEX_CMP_REQUEUE:
    case VKI_FUTEX_WAKE_OP:
@@ -1884,6 +1904,13 @@ PRE(sys_futex_waitv)
           ARG1, SARG2, SARG3, ARG4, SARG5);
     PRE_MEM_READ("sys_futex_waitv(waiters)", ARG1, sizeof(struct vki_futex_waitv) * ARG2);
     PRE_MEM_READ("sys_futex_waitv(timeout)", ARG4, sizeof(struct vki__kernel_timespec));
+    /* Waiting on several futexes isn't emulated; a native wait would wake
+       at a time of the kernel's choosing. */
+    if (VG_(clo_seabed_deterministic)) {
+       VG_(umsg)("seabed: futex_waitv isn't supported with "
+                 "--seabed-deterministic=yes\n");
+       SET_STATUS_Failure( VKI_ENOSYS );
+    }
 }
 
 PRE(sys_set_robust_list)
@@ -2476,6 +2503,11 @@ PRE(sys_set_tid_address)
 {
    PRINT("sys_set_tid_address ( %#" FMT_REGWORD "x )", ARG1);
    PRE_REG_READ1(long, "set_tid_address", int *, tidptr);
+   /* The exit wake happens in the schedule instead of in the kernel. */
+   if (VG_(clo_seabed_deterministic)) {
+      VG_(seabed_set_clear_tid)(tid, ARG1);
+      SET_STATUS_Success(VG_(threads)[tid].os_state.lwpid);
+   }
 }
 
 PRE(sys_tkill)
@@ -3953,6 +3985,12 @@ PRE(sys_sched_yield)
    *flags |= SfMayBlock;
    PRINT("sched_yield()");
    PRE_REG_READ0(long, "sys_sched_yield");
+   /* Go to the back of the queue of runnable threads. */
+   if (VG_(clo_seabed_deterministic)) {
+      *flags &= ~SfMayBlock;
+      VG_(vg_yield)();
+      SET_STATUS_Success(0);
+   }
 }
 
 PRE(sys_sched_get_priority_max)

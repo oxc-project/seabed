@@ -1,0 +1,2 @@
+prog: seabed-futex
+vgopts: --seabed-deterministic=yes --fair-sched=yes

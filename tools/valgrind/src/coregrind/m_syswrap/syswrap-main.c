@@ -2474,7 +2474,11 @@ void VG_(client_syscall) ( ThreadId tid, UInt trc )
          and PostOnFail are ok. */
       vg_assert(0 == (sci->flags & ~(SfMayBlock | SfPostOnFail | SfPollAfter | SfKernelRestart)));
 
-      if (sci->flags & SfMayBlock) {
+      /* With --seabed-deterministic, a blocking syscall keeps the turn,
+         so no thread starts running again at a moment the kernel picks.
+         Futex waits, which threads block in to wait for each other, are
+         emulated before this point. */
+      if ((sci->flags & SfMayBlock) && !VG_(clo_seabed_deterministic)) {
 
          /* Syscall may block, so run it asynchronously */
          vki_sigset_t mask;

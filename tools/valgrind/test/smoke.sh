@@ -14,8 +14,22 @@ mkdir -- "$temp/relocated bundle" "$temp/workload"
 (cd -- "$(dirname -- "$archive")" && sha256sum --check -- "$(basename -- "$archive").sha256")
 tar -xzf "$archive" -C "$temp/relocated bundle"
 cc -O2 -Wall -Wextra -Werror -pthread "$fixture_source" -o "$temp/workload/fixture"
+# Valgrind's regression test for the emulated futexes, run here under the packaged tool too, so a
+# wrong answer shows what it printed.
+futex_test="$test_dir/../src/none/tests/seabed-futex"
+cc -O2 -Wall -Wextra -Werror -pthread "$futex_test.c" -o "$temp/workload/seabed-futex"
 tool="$temp/relocated bundle/seabed-valgrind"
 cd -- "$temp/workload"
+
+"$tool" -- ./seabed-futex > futex.log 2> stderr.log || {
+    cat futex.log stderr.log >&2
+    exit 1
+}
+if ! diff -u -- "$futex_test.stdout.exp" futex.log >&2; then
+    cat stderr.log >&2
+    exit 1
+fi
+echo 'seabed-futex printed what Valgrind'"'"'s regression test expects'
 
 # Runs the tool and sets `cycles`, `instructions` and `sections` from its report.
 measure() {
@@ -48,11 +62,8 @@ for workers in 0 4; do
     repeat_instructions=$instructions
     measure "$workers" 400000 'argument with spaces'
     larger=$cycles
-    # A single thread repeats exactly. Threads that block resume in real time, so with several,
-    # Valgrind can interleave them a little differently from run to run.
-    drift=$((baseline > repeat ? baseline - repeat : repeat - baseline))
-    allowed=$((workers == 0 ? 0 : baseline / 1000))
-    if ((drift > allowed || larger <= baseline)); then
+    # Threads take turns in a fixed order, so several repeat exactly, as a single one does.
+    if ((baseline != repeat || baseline_instructions != repeat_instructions || larger <= baseline)); then
         printf 'workers=%s baseline=%s (%s instructions) repeat=%s (%s) larger=%s\n' "$workers" "$baseline" \
             "$baseline_instructions" "$repeat" "$repeat_instructions" "$larger" >&2
         exit 1
@@ -71,6 +82,20 @@ if ((first != second)); then
     exit 1
 fi
 printf 'random fixture=%s on every run\n' "$first"
+
+# Threads that wait for each other through mutexes, condition variables, timed waits and joins,
+# and spin with sched_yield while idle, still repeat exactly.
+pool=()
+for run in 1 2 3 4 5; do
+    measure pool 4 200
+    pool+=("$cycles/$instructions")
+done
+if [[ $(printf '%s\n' "${pool[@]}" | sort -u | wc -l) != 1 ]]; then
+    printf 'pool fixture counted %s across runs\n' "${pool[*]}" >&2
+    exit 1
+fi
+printf 'pool fixture=%s cycles on every run\n' "${pool[0]%/*}"
+benchmarks+=("\"fixture/pool\":${pool[0]%/*}")
 
 # Once a program marks a measured section, only that section counts.
 measure marked 1000 200000
@@ -99,6 +124,15 @@ if ((marked != more_outside)) || ((marked != padded)) || ((more_inside <= marked
 fi
 printf 'marked fixture=%s cycles, counting only its measured section\n' "$marked"
 benchmarks+=("\"fixture/marked\":$marked")
+
+# Threads that all wait for each other can't continue. The run fails instead of hanging.
+status=0
+timeout 300 "$tool" -- ./fixture deadlock > stdout.log 2> stderr.log || status=$?
+if [[ $status != 1 ]] || ! grep -q 'seabed: every thread is waiting on a futex' stderr.log; then
+    cat stderr.log >&2
+    printf 'expected the deadlocked fixture to fail with status 1, got %s\n' "$status" >&2
+    exit 1
+fi
 
 status=0
 "$tool" -- ./fixture fail > stdout.log 2> stderr.log || status=$?

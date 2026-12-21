@@ -180,6 +180,11 @@ EXTRA_DIST = \
 	libvex_test.stderr.exp libvex_test.vgtest \
 	libvexmultiarch_test.stderr.exp libvexmultiarch_test.vgtest \
 	manythreads.stdout.exp manythreads.stderr.exp manythreads.vgtest \
+	seabed-futex.stderr.exp seabed-futex.stdout.exp seabed-futex.vgtest \
+	seabed-manythreads.stderr.exp seabed-manythreads.stdout.exp \
+	seabed-manythreads.vgtest \
+	seabed-threaded-fork.stderr.exp seabed-threaded-fork.stdout.exp \
+	seabed-threaded-fork.vgtest \
 	map_unaligned.stderr.exp map_unaligned.vgtest \
 	map_unmap.stderr.exp map_unmap.stdout.exp map_unmap.vgtest \
 	mmap_fcntl_bug.vgtest mmap_fcntl_bug.stdout.exp \
@@ -311,6 +316,7 @@ check_PROGRAMS = \
 	rcrl readline1 \
 	require-text-symbol \
 	res_search resolv \
+	seabed-futex \
 	rlimit_nofile selfrun sem semlimit sha1_test \
 	shortpush shorts stackgrowth sigstackgrowth sigsusp \
 	syscall-restart1 syscall-restart2 \
@@ -413,6 +419,7 @@ endif
 floored_LDADD 		= -lm
 ifunc_CFLAGS		= $(AM_CFLAGS) -Wno-unused-function
 manythreads_LDADD	= -lpthread
+seabed_futex_LDADD	= -lpthread
 if VGCONF_OS_IS_DARWIN
  nestedfns_CFLAGS	= $(AM_CFLAGS) -fnested-functions
 else
