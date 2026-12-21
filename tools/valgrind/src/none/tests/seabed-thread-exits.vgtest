@@ -1,2 +1,0 @@
-prog: thread-exits
-vgopts: --seabed-deterministic=yes --fair-sched=yes

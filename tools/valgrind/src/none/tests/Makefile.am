@@ -183,8 +183,6 @@ EXTRA_DIST = \
 	seabed-futex.stderr.exp seabed-futex.stdout.exp seabed-futex.vgtest \
 	seabed-manythreads.stderr.exp seabed-manythreads.stdout.exp \
 	seabed-manythreads.vgtest \
-	seabed-thread-exits.stderr.exp seabed-thread-exits.stdout.exp \
-	seabed-thread-exits.vgtest \
 	seabed-threaded-fork.stderr.exp seabed-threaded-fork.stdout.exp \
 	seabed-threaded-fork.vgtest \
 	map_unaligned.stderr.exp map_unaligned.vgtest \

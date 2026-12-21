@@ -65,10 +65,11 @@ The tool runs the program with address randomization off and passes Valgrind
   queue. A timed wait times out only when no other thread can run. So multi-threaded programs
   repeat exactly, as single-threaded ones do.
 
-Other blocking calls, such as `read`, `poll` or `nanosleep`, keep the turn while they wait, so a
-program whose threads wait for each other through pipes, sockets or `epoll` hangs. One whose
-threads all wait on futexes that no thread will wake fails with `seabed: every thread is waiting
-on a futex that no thread will wake`. PI futexes and `futex_waitv` aren't supported. Futexes are
+Other blocking calls, such as `read`, `poll`, `waitpid` or `nanosleep`, keep the turn while they
+wait, so a program whose threads wait for each other through pipes, sockets, `epoll` or a child
+process hangs. One whose threads all wait on futexes that no thread will wake fails with
+`seabed: every thread is waiting on a futex that no thread will wake`. PI futexes and
+`futex_waitv` aren't supported. Futexes are
 kept per process, so one shared with another process through shared memory never wakes. A signal
 sent to a thread that's waiting on a futex may not arrive until the futex is woken, and
 `sigsuspend`, `pause`, `ppoll` and `pselect` hold the turn while they wait for a signal, so they
