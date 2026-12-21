@@ -17,6 +17,8 @@ export interface RunContext {
   headSha: string | null;
   baseSha: string | null;
   prNumber: number | null;
+  /** False for runs from a fork. Defaults to true. */
+  trusted?: boolean;
   url: string;
 }
 
@@ -58,6 +60,14 @@ export function headline(reports: readonly ArchReport[], prNumber: number | null
   return `No benchmark changed by more than ${threshold}.`;
 }
 
+export const FORK_NOTE =
+  "> Measured by a workflow run from a fork. Seabed read these counts from GitHub, but the pull request's code produced them, so they never become a baseline.";
+
+/** The note for reports that include a fork's run, as lines to insert. */
+function forkNote(reports: readonly ArchReport[]): string[] {
+  return reports.some((report) => report.run.trusted === false) ? [FORK_NOTE, ""] : [];
+}
+
 /** The report for a single upload, used in the API response and the job summary. */
 export function renderRunReport(report: ArchReport): string {
   return [
@@ -66,6 +76,7 @@ export function renderRunReport(report: ArchReport): string {
     "",
     `**${headline([report], report.run.prNumber)}**`,
     "",
+    ...forkNote([report]),
     renderBody([report], false),
   ].join("\n");
 }
@@ -83,6 +94,7 @@ function pullComment(prNumber: number, reports: readonly ArchReport[], compact: 
     "",
     `**${headline(reports, prNumber)}**`,
     "",
+    ...forkNote(reports),
     renderBody(reports, compact),
   ].join("\n");
 }

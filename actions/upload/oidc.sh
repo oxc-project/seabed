@@ -1,17 +1,33 @@
 # Sourced by the Seabed actions' scripts.
 
-# Returns when the job can get an OIDC token. Exits successfully with a notice on pull requests
-# from forks, which GitHub gives no token, and fails when the job lacks `id-token: write`.
-seabed_require_oidc() {
-    [[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]] && return
+# Sets `seabed_mode`: `oidc` when the job can get an OIDC token, or `fork` on a pull request from a
+# fork, which GitHub gives no token. A fork's counts go into an artifact that Seabed reads from
+# GitHub once the run finishes. Fails when any other job lacks `id-token: write`.
+seabed_auth_mode() {
+    if [[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} ]]; then
+        seabed_mode=oidc
+        return
+    fi
     local head_repo
     head_repo=$(jq -r '.pull_request.head.repo.full_name // empty' "${GITHUB_EVENT_PATH:?run this step in GitHub Actions}")
     if [[ -n $head_repo && $head_repo != "$GITHUB_REPOSITORY" ]]; then
-        echo "::notice::Skipping Seabed: GitHub doesn't issue OIDC tokens to pull requests from forks."
-        exit 0
+        seabed_mode=fork
+        return
     fi
     echo "::error::Grant the job 'id-token: write' so it can authenticate to Seabed." >&2
     exit 1
+}
+
+# Creates the directory a fork's step saves its counts in, once per step, and names the artifact
+# the action uploads it as. Names are unique, since a run's artifacts must be.
+seabed_fork_dir() {
+    [[ -n ${SEABED_FORK_DIR:-} ]] && return
+    SEABED_FORK_DIR=$(mktemp -d "${RUNNER_TEMP:?run this step in GitHub Actions}/seabed-fork.XXXXXXXX")
+    export SEABED_FORK_DIR
+    {
+        echo "fork-dir=$SEABED_FORK_DIR"
+        echo "fork-artifact=seabed-fork-${GITHUB_JOB}-${GITHUB_RUN_ATTEMPT}-${SEABED_FORK_DIR##*.}"
+    } >> "$GITHUB_OUTPUT"
 }
 
 # Sets `token` to a masked OIDC token for Seabed.

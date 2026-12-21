@@ -41,6 +41,8 @@ export const devUploadBodySchema = uploadBodySchema.extend({
   base_tree: shaSchema.optional(),
   /** The uploading workflow run. With it, Seabed waits for the run to finish before reporting. */
   run_id: z.string().regex(/^\d+$/).optional(),
+  /** False to store the run as a fork's, which reports but is never a baseline. */
+  trusted: z.boolean().optional(),
 });
 
 export type DevUploadBody = z.infer<typeof devUploadBodySchema>;

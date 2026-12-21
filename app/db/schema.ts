@@ -24,6 +24,12 @@ export const runs = sqliteTable(
     githubRunId: text("github_run_id").notNull(),
     githubRunAttempt: integer("github_run_attempt").notNull(),
     /**
+     * False for runs measured by a pull request from a fork, whose code produced the counts and
+     * whose upload Seabed could only verify through GitHub, not with an OIDC token. Such runs
+     * report on their own pull request and are never a baseline.
+     */
+    trusted: integer("trusted", { mode: "boolean" }).notNull().default(true),
+    /**
      * Each metric's summary, written with each upload; pages compute full comparisons live. Runs
      * cached before metrics existed hold a bare summary for instructions; see `normalizeSummaries`.
      */
@@ -70,4 +76,27 @@ export const prComments = sqliteTable(
     claimedAt: integer("claimed_at").notNull(),
   },
   (table) => [primaryKey({ columns: [table.repository, table.prNumber] })],
+);
+
+/**
+ * Workflow runs of pull requests from forks that announced results. Each attempt is fetched once,
+ * after it finishes; the announcement only names the run, so Seabed reads everything from GitHub.
+ */
+export const forkRuns = sqliteTable(
+  "fork_runs",
+  {
+    repository: text("repository").notNull(),
+    runId: text("run_id").notNull(),
+    runAttempt: integer("run_attempt").notNull(),
+    /** `pending` until Seabed fetches the run, then `accepted` or `rejected`. */
+    state: text("state", { enum: ["pending", "accepted", "rejected"] }).notNull(),
+    /** Why the run was rejected, for debugging. */
+    reason: text("reason"),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.repository, table.runId, table.runAttempt] }),
+    index("fork_runs_pending").on(table.repository, table.state),
+  ],
 );

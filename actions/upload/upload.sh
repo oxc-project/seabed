@@ -6,7 +6,7 @@ url=${SEABED_URL:-https://oxc-seabed.void.app}
 event=${GITHUB_EVENT_PATH:?run this step in GitHub Actions}
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/oidc.sh"
-seabed_require_oidc
+seabed_auth_mode
 
 arch=${SEABED_ARCH:-}
 if [[ -z $arch ]]; then
@@ -35,8 +35,6 @@ case "$metric" in
         ;;
 esac
 
-seabed_token
-
 # The base is the pull request's base commit, or the previous tip for a push.
 payload=$(jq -cn --arg arch "$arch" --arg metric "$metric" --slurpfile event "$event" --slurpfile results "$results" '
     ($event[0]) as $e
@@ -45,6 +43,21 @@ payload=$(jq -cn --arg arch "$arch" --arg metric "$metric" --slurpfile event "$e
     + (($e.pull_request.base.sha // $e.before // "") as $base
         | if ($base | test("^[0-9a-f]{40}$")) and ($base | test("^0+$") | not)
           then {base_sha: $base} else {} end)')
+
+# A fork's job can't authenticate, so it saves the upload with the merge commit and pull request
+# it measured. The action uploads the directory as an artifact and announces the run; Seabed checks
+# both claims against GitHub before it stores anything.
+if [[ $seabed_mode == fork ]]; then
+    seabed_fork_dir
+    file=$(mktemp "$SEABED_FORK_DIR/$metric-$arch-XXXXXXXX")
+    jq -c --arg sha "$GITHUB_SHA" --slurpfile event "$event" \
+        '. + {sha: $sha, pr_number: $event[0].pull_request.number}' <<< "$payload" > "$file"
+    mv -- "$file" "$file.json"
+    echo "Saved $metric counts for Seabed to read from this run: pull requests from forks get no OIDC token to upload with."
+    exit 0
+fi
+
+seabed_token
 
 response=$(mktemp)
 trap 'rm -f -- "$response"' EXIT

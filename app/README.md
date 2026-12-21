@@ -33,6 +33,31 @@ of an organization in `SEABED_ALLOWED_OWNERS` can sign in: Seabed asks GitHub, a
 the user belongs to one of them. A member who leaves keeps access until their session ends, at most
 a day later. Uploads keep their OIDC authentication and don't need a sign-in.
 
+### Pull requests from forks
+
+GitHub gives a fork's `pull_request` workflow no OIDC token, so its job can't upload. The actions
+save its counts as artifacts named `seabed-fork-*` instead and announce the run with
+`POST /api/v1/fork-runs`. The announcement only names a run, so Seabed reads everything else from
+GitHub with its app once the run finishes (`src/fork.ts`, `queues/fork.ts`):
+
+1. The run belongs to the repository, ran for `pull_request`, and came from another repository.
+2. The pull request the artifacts name has the run's head repository and branch.
+3. The commit they name is a merge whose second parent is the run's head commit, as GitHub's
+   `refs/pull/<n>/merge` commit is.
+4. The artifacts' JSON files are upload bodies; ZIP and JSON sizes are capped.
+
+The fork's code produced the counts, so its runs are stored with `trusted` false. They compare
+with the base like any pull request and report on their own pull request, with a note, but:
+
+- they're never a baseline, neither by commit nor by tree, so a fork can't forge another pull
+  request's base;
+- they're refused for a commit that has trusted results, and trusted results for a commit replace a
+  fork's;
+- they set no `seabed/<arch>` status, which a required check could rely on.
+
+A forged announcement costs a few API calls and stores nothing. Each repository can have at most
+100 announced runs waiting.
+
 Uploads for the same commit and architecture merge, so sharded jobs need no coordination. Because
 the report waits for the workflow run, a workflow whose jobs each upload part of a run updates the
 pull request once, with whatever those jobs uploaded. If Seabed can't read the workflow run, or it
@@ -69,7 +94,8 @@ curl -X POST http://localhost:5173/api/v1/dev-uploads -H 'Content-Type: applicat
 
 Upload a pull request run with `"ref": "refs/pull/1/merge"`, a `base_sha`, and `"ancestors"`
 listing base-branch commits newest first. Add `"tree"` and `"base_tree"` to match a stacked pull
-request's base by tree, as GitHub's commit data does. Add a `"run_id"` to wait for that workflow run before
+request's base by tree, as GitHub's commit data does. Add `"trusted": false` to store the run as a
+fork's. Add a `"run_id"` to wait for that workflow run before
 reporting, as uploads from GitHub Actions do; `GITHUB_API_URL` can point at a local stand-in that
 answers `GET /repos/<owner>/<repo>/actions/runs/<run_id>`. The route is excluded from production
 builds.
@@ -102,6 +128,17 @@ issued with audience `seabed`:
 `tools/valgrind`. A run keeps each metric separately and compares it only against the same metric,
 so instruction counts and estimated cycles for one commit can come from separate uploads.
 
+`POST /api/v1/fork-runs`, unauthenticated, announces a fork's workflow run, which Seabed reads from
+GitHub once it finishes. It answers 202 when it schedules the run, 200 when the run was already
+announced, 403 for owners outside `SEABED_ALLOWED_OWNERS`, and 429 when too many are waiting:
+
+```json
+{ "repository": "oxc-project/oxc", "run_id": "123", "run_attempt": 1 }
+```
+
+Each `seabed-fork-*` artifact holds JSON files shaped like an upload body, plus the merge commit
+and pull request that Seabed checks: `{"arch", "metric", "benchmarks", "sha", "pr_number"}`.
+
 Seabed takes the base from the measured commit's first parent and uses `base_sha` only when it
 can't ask GitHub. It responds with `url`, `metric`, and the uploaded metric's `summary` and
 `markdown`. `GET /api/v1/repos/<owner>/<repo>/runs/<sha>?arch=amd64&metric=cycles` returns a
@@ -133,6 +170,8 @@ One-time setup:
    - Metadata: read
    - Commit statuses: read and write, for the `seabed/<arch>` statuses. Without it, Seabed only
      comments.
+   - Actions: read, to wait for workflow runs and to read runs and artifacts from forks. Without it,
+     Seabed reports without waiting and ignores forks.
 
    And this organization permission:
    - Members: read, to check that whoever signs in belongs to the organization. Without it,

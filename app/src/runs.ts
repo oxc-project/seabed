@@ -1,4 +1,4 @@
-import { measurements, prComments, runs } from "@schema";
+import { forkRuns, measurements, prComments, runs } from "@schema";
 import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql } from "void/db";
 import {
   compare,
@@ -23,6 +23,21 @@ export async function findRun(repository: string, sha: string, arch: Arch): Prom
     .from(runs)
     .where(and(eq(runs.repository, repository), eq(runs.sha, sha), eq(runs.arch, arch)));
   return run;
+}
+
+/** Whether any architecture has trusted results for the commit. */
+export async function hasTrustedRun(repository: string, sha: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.repository, repository), eq(runs.sha, sha), eq(runs.trusted, true)))
+    .limit(1);
+  return row !== undefined;
+}
+
+/** Drops a run's counts, before trusted results replace a fork's. */
+export async function clearMeasurements(runId: number): Promise<void> {
+  await db.delete(measurements).where(eq(measurements.runId, runId));
 }
 
 export async function getRun(id: number): Promise<Run | undefined> {
@@ -114,7 +129,8 @@ export async function measuredMetrics(runId: number): Promise<Metric[]> {
 /**
  * The nearest ancestor's measurement for each benchmark, found in one query. The base commit also
  * matches runs that measured its tree under another commit, such as the merge commit of the
- * pull request below a stacked pull request.
+ * pull request below a stacked pull request. Runs from forks are never a baseline: their code
+ * produced their counts, and a fork could otherwise match another pull request's base by tree.
  */
 async function baselineCandidates(run: Run, metric: Metric): Promise<BaselineCandidate[]> {
   if (run.ancestors.length === 0) return [];
@@ -125,11 +141,12 @@ async function baselineCandidates(run: Run, metric: Metric): Promise<BaselineCan
       FROM json_each(${JSON.stringify(run.ancestors)}) AS a
       JOIN runs AS r
         ON r.sha = a.value AND r.repository = ${run.repository} AND r.arch = ${run.arch} AND r.id <> ${run.id}
+          AND r.trusted = 1
       UNION ALL
       SELECT r.id, ${run.ancestors[0]}, 0, 1
       FROM runs AS r
       WHERE r.tree = ${run.baseTree} AND r.repository = ${run.repository} AND r.arch = ${run.arch}
-        AND r.id <> ${run.id}
+        AND r.id <> ${run.id} AND r.trusted = 1
     ),
     candidates AS (
       SELECT
@@ -203,6 +220,7 @@ export async function baseIsAwaiting(run: Run, since: number): Promise<boolean> 
         eq(runs.repository, run.repository),
         eq(runs.arch, run.arch),
         ne(runs.id, run.id),
+        eq(runs.trusted, true),
         gte(runs.awaitingSince, since),
         base,
       ),
@@ -347,4 +365,46 @@ export async function mainTrend(repository: string, arch: Arch, metric: Metric, 
     commits: commits.map(({ sha, createdAt }) => ({ sha, createdAt })),
     trends: buildTrends(commits, rows),
   };
+}
+
+export type ForkRunState = (typeof forkRuns.$inferSelect)["state"];
+
+/**
+ * Records a fork's announced workflow run attempt. Returns false when it was already announced,
+ * or when the repository has `maxPending` announcements since `since` still waiting.
+ */
+export async function registerForkRun(
+  repository: string,
+  runId: string,
+  runAttempt: number,
+  now: number,
+  options: { maxPending: number; since: number },
+): Promise<"registered" | "duplicate" | "busy"> {
+  const [{ pending }] = await db
+    .select({ pending: count() })
+    .from(forkRuns)
+    .where(
+      and(eq(forkRuns.repository, repository), eq(forkRuns.state, "pending"), gte(forkRuns.updatedAt, options.since)),
+    );
+  if (pending >= options.maxPending) return "busy";
+  const inserted = await db
+    .insert(forkRuns)
+    .values({ repository, runId, runAttempt, state: "pending", createdAt: now, updatedAt: now })
+    .onConflictDoNothing()
+    .returning({ runId: forkRuns.runId });
+  return inserted.length > 0 ? "registered" : "duplicate";
+}
+
+export async function settleForkRun(
+  repository: string,
+  runId: string,
+  runAttempt: number,
+  state: Exclude<ForkRunState, "pending">,
+  reason: string | null,
+  now: number,
+): Promise<void> {
+  await db
+    .update(forkRuns)
+    .set({ state, reason, updatedAt: now })
+    .where(and(eq(forkRuns.repository, repository), eq(forkRuns.runId, runId), eq(forkRuns.runAttempt, runAttempt)));
 }

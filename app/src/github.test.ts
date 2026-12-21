@@ -103,6 +103,10 @@ describe("GitHubApp", () => {
         return Response.json({ tree: { sha: "tree" }, parents: [{ sha: "base" }, { sha: "head" }] });
       }
       if (url.endsWith("/actions/runs/123")) return Response.json({ id: 123, status: "in_progress" });
+      if (url.endsWith("/actions/artifacts/9/zip")) {
+        return new Response(null, { status: 302, headers: { location: "https://blob.example/artifact?sig=1" } });
+      }
+      if (url.startsWith("https://blob.example/")) return new Response(new Uint8Array([1, 2, 3]));
       if (url.endsWith("/issues/5/comments")) return Response.json({ id: 1234 }, { status: 201 });
       if (url.includes("/statuses/")) return Response.json({}, { status: 201 });
       return new Response("not found", { status: 404 });
@@ -144,6 +148,21 @@ describe("GitHubApp", () => {
     expect(comment).toMatchObject({ method: "POST", authorization: "token ghs_test", body: '{"body":"hello"}' });
     // The installation token is reused, and no status was posted.
     expect(calls).toHaveLength(6);
+  });
+
+  it("downloads an artifact without sending its token to blob storage", async () => {
+    const { app, calls } = stubGitHub({ actions: "read", metadata: "read" });
+    expect(await app.downloadArtifact("oxc-project/oxc", 9, 3)).toEqual(new Uint8Array([1, 2, 3]));
+    const [, , api, blob] = calls;
+    expect(api).toMatchObject({ url: "https://api.github.com/repos/oxc-project/oxc/actions/artifacts/9/zip" });
+    expect(api.authorization).toBe("token ghs_test");
+    expect(blob).toEqual({
+      method: "GET",
+      url: "https://blob.example/artifact?sig=1",
+      authorization: "",
+      body: undefined,
+    });
+    await expect(app.downloadArtifact("oxc-project/oxc", 9, 2)).rejects.toThrow(/larger than 2 bytes/);
   });
 
   it("checks organization membership with a members-only token", async () => {

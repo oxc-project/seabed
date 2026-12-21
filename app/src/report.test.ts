@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import { compare, type Baseline, type Comparison } from "./compare";
-import { COMMENT_MARKER, commitStatus, headline, renderPullComment, renderRunReport, type ArchReport } from "./report";
+import {
+  COMMENT_MARKER,
+  FORK_NOTE,
+  commitStatus,
+  headline,
+  renderPullComment,
+  renderRunReport,
+  type ArchReport,
+} from "./report";
 
 const MERGE = "1".repeat(40);
 const HEAD = "2".repeat(40);
@@ -208,5 +216,15 @@ describe("cycles", () => {
       state: "failure",
       description: "instructions: 1 improved, geomean -5.13%; cycles: 1 regressed, geomean +3.51%",
     });
+  });
+});
+
+describe("runs from forks", () => {
+  it("notes that a fork's counts never become a baseline", () => {
+    const trusted = report("amd64", { parser: 1100 }, { parser: atBase(1000) });
+    const fork: ArchReport = { ...trusted, run: { ...trusted.run, trusted: false } };
+    expect(renderPullComment(123, [trusted])).not.toContain(FORK_NOTE);
+    expect(renderPullComment(123, [fork])).toContain(FORK_NOTE);
+    expect(renderRunReport(fork)).toContain(FORK_NOTE);
   });
 });

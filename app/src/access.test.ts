@@ -9,6 +9,7 @@ describe("isPublicPath", () => {
       "/assets/pages-client-BA8LJRFV.js",
       "/api/auth/callback/github",
       "/api/v1/uploads",
+      "/api/v1/fork-runs",
       "/__void/queue",
     ]) {
       expect(isPublicPath(path), path).toBe(true);
