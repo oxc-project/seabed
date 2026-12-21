@@ -7,6 +7,7 @@ Tools for benchmarking Oxc.
   simulates the caches.
 - [The upload action](actions/upload) sends those counts to Seabed from GitHub Actions.
 - [The criterion action](actions/criterion) counts every benchmark in criterion executables and uploads them.
+- [The size action](actions/size) uploads the sizes of built files, such as release binaries.
 - [The Seabed app](app) compares each pull request with its base and reports on the pull request.
 
 Seabed is MIT licensed, except `tools/valgrind/src`, which is Valgrind's source with Seabed's
