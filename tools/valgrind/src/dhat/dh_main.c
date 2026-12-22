@@ -74,6 +74,16 @@ static ULong g_tgmax_instrs = 0;
 static ULong g_reads_bytes = 0;
 static ULong g_writes_bytes = 0;
 
+// Seabed: what the client's measured sections allocate. Until the client
+// marks a section with callgrind's START_INSTRUMENTATION request, these cover
+// the whole run. Only used with clo_mode=Heap.
+static Bool  seabed_counting = True;    // in a section, or before the first
+static UInt  seabed_sections_seen = 0;
+static ULong seabed_peak_bytes = 0;     // most bytes live while counting
+static ULong seabed_peak_blocks = 0;
+static ULong seabed_total_bytes = 0;    // bytes allocated while counting
+static ULong seabed_total_blocks = 0;   // allocations while counting
+
 //------------------------------------------------------------//
 //--- Command line args                                    ---//
 //------------------------------------------------------------//
@@ -84,6 +94,12 @@ static ProfileKind clo_mode = Heap;
 
 static const HChar* clo_dhat_out_file = "dhat.out.%p";
 
+// Seabed: once the client marks a section, measure only its sections.
+static Bool clo_seabed_sections = False;
+// Seabed: track reads and writes of each block. Without them, DHAT only
+// replaces malloc and runs much faster.
+static Bool clo_seabed_accesses = True;
+
 static Bool dh_process_cmd_line_option(const HChar* arg)
 {
    if VG_STR_CLO(arg, "--dhat-out-file", clo_dhat_out_file) {
@@ -91,6 +107,9 @@ static Bool dh_process_cmd_line_option(const HChar* arg)
    } else if (VG_XACT_CLO(arg, "--mode=heap",   clo_mode, Heap)) {
    } else if (VG_XACT_CLO(arg, "--mode=copy",   clo_mode, Copy)) {
    } else if (VG_XACT_CLO(arg, "--mode=ad-hoc", clo_mode, AdHoc)) {
+
+   } else if VG_BOOL_CLO(arg, "--seabed-sections", clo_seabed_sections) {
+   } else if VG_BOOL_CLO(arg, "--seabed-accesses", clo_seabed_accesses) {
 
    } else {
       return VG_(replacement_malloc_process_cmd_line_option)(arg);
@@ -104,6 +123,9 @@ static void dh_print_usage(void)
    VG_(printf)(
 "    --dhat-out-file=<file>    output file name [dhat.out.%%p]\n"
 "    --mode=heap|copy|ad-hoc   profiling mode\n"
+"    --seabed-sections=no|yes  measure the whole run, or only the sections\n"
+"                              the client marks once it marks one [no]\n"
+"    --seabed-accesses=no|yes  track reads and writes of heap blocks [yes]\n"
    );
 }
 
@@ -299,6 +321,20 @@ typedef
    .ec field in the values. */
 static WordFM* ppinfo = NULL;  /* WordFM* ExeContext* PPInfo* */
 
+// Seabed: counts an allocation, or a realloc, of szB bytes in the measured
+// sections, after g_curr_bytes and g_curr_blocks have taken it in. A realloc
+// counts as an allocation of its new size, as DHAT's totals count it.
+static void seabed_note_alloc(SizeT szB)
+{
+   if (!seabed_counting) return;
+   seabed_total_blocks++;
+   seabed_total_bytes += szB;
+   if (g_curr_bytes > seabed_peak_bytes) {
+      seabed_peak_bytes = g_curr_bytes;
+      seabed_peak_blocks = g_curr_blocks;
+   }
+}
+
 // Are we at peak memory? If so, update at_tgmax_blocks and at_tgmax_bytes in
 // all PPInfos. Note that this is moderately expensive so we avoid calling it
 // on every allocation.
@@ -381,6 +417,8 @@ static void intro_Block(Block* bk)
          ppi->max_blocks = ppi->curr_blocks;
          ppi->max_bytes  = ppi->curr_bytes;
       }
+
+      seabed_note_alloc(bk->req_szB);
    }
 }
 
@@ -565,6 +603,8 @@ static void resize_Block(ExeContext* ec, SizeT old_req_szB, SizeT new_req_szB)
       ppi->max_blocks = ppi->curr_blocks;
       ppi->max_bytes  = ppi->curr_bytes;
    }
+
+   seabed_note_alloc(new_req_szB);
 }
 
 //------------------------------------------------------------//
@@ -609,7 +649,7 @@ void* new_block ( ThreadId tid, void* p, SizeT req_szB, SizeT req_alignB,
    bk->writes_bytes = 0;
    // Set up histogram array, if the block isn't too large.
    bk->histoW = NULL;
-   if (req_szB <= HISTOGRAM_SIZE_LIMIT) {
+   if (clo_seabed_accesses && req_szB <= HISTOGRAM_SIZE_LIMIT) {
       bk->histoW = VG_(malloc)("dh.new_block.2", req_szB * sizeof(UShort));
       VG_(memset)(bk->histoW, 0, req_szB * sizeof(UShort));
    }
@@ -978,7 +1018,7 @@ static
 void addMemEvent(IRSB* sbOut, Bool isWrite, Int szB, IRExpr* addr,
                  Int goff_sp)
 {
-   if (clo_mode != Heap) {
+   if (clo_mode != Heap || !clo_seabed_accesses) {
       return;
    }
 
@@ -1209,8 +1249,38 @@ IRSB* dh_instrument ( VgCallbackClosure* closure,
 //--- Client requests                                      ---//
 //------------------------------------------------------------//
 
+// Seabed: callgrind's requests that mark a measured section, from
+// callgrind.h, which benchmark harnesses such as criterion2 already issue.
+#define SEABED_USERREQ__START_INSTRUMENTATION (VG_USERREQ_TOOL_BASE('C','T') + 4)
+#define SEABED_USERREQ__STOP_INSTRUMENTATION  (VG_USERREQ_TOOL_BASE('C','T') + 5)
+
 static Bool dh_handle_client_request(ThreadId tid, UWord* arg, UWord* ret)
 {
+   if (clo_seabed_sections && clo_mode == Heap) {
+      if (arg[0] == SEABED_USERREQ__START_INSTRUMENTATION) {
+         // The first section discards what the run allocated before it.
+         // Blocks that are still live count towards every section's peak.
+         if (seabed_sections_seen == 0) {
+            seabed_total_blocks = 0;
+            seabed_total_bytes = 0;
+            seabed_peak_bytes = g_curr_bytes;
+            seabed_peak_blocks = g_curr_blocks;
+         } else if (g_curr_bytes > seabed_peak_bytes) {
+            seabed_peak_bytes = g_curr_bytes;
+            seabed_peak_blocks = g_curr_blocks;
+         }
+         seabed_sections_seen++;
+         seabed_counting = True;
+         *ret = 0;
+         return True;
+      }
+      if (arg[0] == SEABED_USERREQ__STOP_INSTRUMENTATION) {
+         seabed_counting = False;
+         *ret = 0;
+         return True;
+      }
+   }
+
    if (!VG_IS_TOOL_USERREQ('D','H',arg[0]))
       return False;
 
@@ -1718,7 +1788,8 @@ static void dh_fini(Int exit_status)
    // The output mode, block booleans, and byte/block units.
    if (clo_mode == Heap) {
       FP(",\"mode\":\"heap\",\"verb\":\"Allocated\"\n");
-      FP(",\"bklt\":true,\"bkacc\":true\n");
+      FP(",\"bklt\":true,\"bkacc\":%s\n",
+         clo_seabed_accesses ? "true" : "false");
    } else if (clo_mode == Copy) {
       FP(",\"mode\":\"copy\",\"verb\":\"Copied\"\n");
       FP(",\"bklt\":false,\"bkacc\":false\n");
@@ -1787,6 +1858,16 @@ static void dh_fini(Int exit_status)
    VG_(fclose)(fp);
    fp = NULL;
 
+   // Seabed: tells seabed-memory what the measured sections allocated, or the
+   // whole run when the client marked none.
+   if (clo_seabed_sections && clo_mode == Heap) {
+      VG_(umsg)("seabed.peak_bytes=%llu\n", seabed_peak_bytes);
+      VG_(umsg)("seabed.peak_blocks=%llu\n", seabed_peak_blocks);
+      VG_(umsg)("seabed.allocated_bytes=%llu\n", seabed_total_bytes);
+      VG_(umsg)("seabed.allocations=%llu\n", seabed_total_blocks);
+      VG_(umsg)("seabed.sections=%u\n", seabed_sections_seen);
+   }
+
    if (VG_(clo_verbosity) == 0) {
       return;
    }
@@ -1800,8 +1881,10 @@ static void dh_fini(Int exit_status)
                 g_max_bytes, g_max_blocks);
       VG_(umsg)("At t-end:  %'llu bytes in %'llu blocks\n",
                 g_curr_bytes, g_curr_blocks);
-      VG_(umsg)("Reads:     %'llu bytes\n", g_reads_bytes);
-      VG_(umsg)("Writes:    %'llu bytes\n", g_writes_bytes);
+      if (clo_seabed_accesses) {
+         VG_(umsg)("Reads:     %'llu bytes\n", g_reads_bytes);
+         VG_(umsg)("Writes:    %'llu bytes\n", g_writes_bytes);
+      }
    } else {
       tl_assert(g_max_bytes == 0);
       tl_assert(g_max_blocks == 0);
@@ -1830,7 +1913,7 @@ static void dh_fini(Int exit_status)
 
 static void dh_post_clo_init(void)
 {
-   if (clo_mode == Heap) {
+   if (clo_mode == Heap && clo_seabed_accesses) {
       VG_(track_pre_mem_read)        ( dh_handle_noninsn_read );
       VG_(track_pre_mem_read_asciiz) ( dh_handle_noninsn_read_asciiz );
       VG_(track_post_mem_write)      ( dh_handle_noninsn_write );

@@ -10,6 +10,8 @@ EXTRA_DIST = \
 	big.stderr.exp big.vgtest \
 	copy.stderr.exp copy.vgtest \
 	empty.stderr.exp empty.vgtest \
+	seabed-sections.stderr.exp seabed-sections.vgtest \
+	seabed-unmarked.stderr.exp seabed-unmarked.vgtest \
 	sig.stderr.exp sig.vgtest \
 	single.stderr.exp single.vgtest \
 	user_histo1.stderr.exp user_histo1.vgtest \
@@ -22,6 +24,7 @@ check_PROGRAMS = \
 	big \
 	copy \
 	empty \
+	seabed-sections \
 	sig \
 	single \
 	user_histo1

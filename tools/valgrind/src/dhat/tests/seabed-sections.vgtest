@@ -1,0 +1,3 @@
+prog: seabed-sections
+vgopts: --dhat-out-file=dhat.out --seabed-sections=yes --seabed-accesses=no
+cleanup: rm dhat.out

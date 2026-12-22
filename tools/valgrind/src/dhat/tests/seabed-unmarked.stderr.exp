@@ -1,0 +1,10 @@
+seabed.peak_bytes=64000
+seabed.peak_blocks=3
+seabed.allocated_bytes=74100
+seabed.allocations=7
+seabed.sections=0
+Total:     74,100 bytes in 7 blocks
+At t-gmax: 64,000 bytes in 3 blocks
+At t-end:  0 bytes in 0 blocks
+Reads:     2,000 bytes
+Writes:    2,000 bytes
