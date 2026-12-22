@@ -37,11 +37,43 @@ run fails. On success, read these lines from stderr:
 The tool exits with the program's exit status. Treat a failed program or a missing count as a
 failed measurement. It runs the program 20 to 50 times slower than natively.
 
+## Peak memory and allocations
+
+`seabed-memory`, in the same archive, runs the program under Seabed's build of Valgrind's DHAT, which
+replaces `malloc` and its relatives and tracks every live heap block:
+
+```sh
+seabed-memory -- ./target/release/benchmark input.ts
+```
+
+On success, it prints these lines to stderr:
+
+- `seabed.peak_bytes=<decimal>`: the most bytes live on the heap at once, counting the sizes the
+  program asked for, not what the allocator rounded them up to.
+- `seabed.allocations=<decimal>`: how many blocks the program allocated. A `realloc` counts as one
+  allocation of its new size.
+- `seabed.allocated_bytes=<decimal>`: the bytes those allocations asked for, in total.
+- `seabed.sections=<decimal>`: as for `seabed-valgrind`.
+
+Within measured sections, the peak counts every live block, including those allocated before the
+section began, and the allocations count only what the sections allocate. So a routine that reuses an
+arena allocated earlier has the arena's chunks in its peak but allocates nothing new. The counts
+cover every thread, and memory from `mmap` that doesn't go through `malloc`, such as an allocator
+like mimalloc or jemalloc linked into the program, isn't seen. Use the system allocator, as Oxc's
+benchmarks do.
+
+The run uses the same reproducibility settings as `seabed-valgrind`, so threads allocate in the
+same order on every run, and the counts repeat exactly. DHAT's tracking of every read and write is off
+(`--seabed-accesses=no`, another of Seabed's changes), since the counts don't need it and it slows
+the run several times over. The
+[criterion action](../../actions/criterion) runs it with `tools: memory`, and uploads the peak as
+the `memory` metric and the allocation count as `allocations`.
+
 ## Measured sections
 
 A program limits the count to the code it measures with callgrind's
 `CALLGRIND_START_INSTRUMENTATION` and `CALLGRIND_STOP_INSTRUMENTATION` client requests, the same
-way inscount reads them. For example, the [criterion2](https://github.com/Boshen/criterion2.rs)
+way inscount reads them. DHAT's `--seabed-sections`, another of Seabed's changes, reads them too. For example, the [criterion2](https://github.com/Boshen/criterion2.rs)
 `callgrind` feature marks each benchmark's routine. A program that marks nothing is counted
 whole. Callgrind's `--seabed-sections` option, another of Seabed's changes, decides this in a single
 run: it counts from the start and discards everything before the first marked section.
@@ -96,14 +128,15 @@ while the source is unchanged.
 ```sh
 bash package.sh /tmp/seabed-valgrind.tar.gz /tmp/valgrind-build
 bash test/smoke.sh /tmp/seabed-valgrind.tar.gz
+bash test/memory.sh /tmp/seabed-valgrind.tar.gz
 ```
 
 Valgrind's own regression tests run against the kept build:
 
 ```sh
 cd /tmp/valgrind-build
-make -C tests check && make -C callgrind/tests check && make -C none/tests check
-perl tests/vg_regtest callgrind none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest
+make -C tests check && make -C callgrind/tests check && make -C dhat/tests check && make -C none/tests check
+perl tests/vg_regtest callgrind dhat none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest
 ```
 
 ## Source and license

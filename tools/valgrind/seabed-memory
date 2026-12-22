@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs a program under Seabed's DHAT and prints its peak heap and allocations to stderr.
+set -euo pipefail
+
+if [[ $# -lt 2 || $1 != -- ]]; then
+    echo "Usage: seabed-memory -- <executable> [args...]" >&2
+    exit 2
+fi
+shift
+
+root=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+# Valgrind preloads a library from VALGRIND_LIB through LD_PRELOAD, which splits on spaces, so
+# reach the bundle's libraries through a path without any.
+ln -s -- "$root/valgrind/lib" "$temp/lib"
+export VALGRIND_LIB="$temp/lib"
+
+# Runs the program once under DHAT, which replaces malloc and its relatives and tracks every live
+# block. --seabed-sections measures the whole run unless the program marks sections with
+# CALLGRIND_START_INSTRUMENTATION and CALLGRIND_STOP_INSTRUMENTATION, and then only those.
+# --seabed-accesses=no skips DHAT's tracking of reads and writes, which the counts don't need and
+# which makes the run several times slower. Valgrind's own messages go to a log, so the program's
+# streams stay its own.
+status=0
+# Fixed addresses and inputs keep allocations that depend on them the same on every run, and fair
+# scheduling runs threads in the order they become ready.
+setarch "$(uname -m)" --addr-no-randomize "$root/valgrind/bin/valgrind" \
+    --tool=dhat --seabed-deterministic=yes --seabed-sections=yes --seabed-accesses=no --fair-sched=yes \
+    --dhat-out-file="$temp/dhat.out" --log-file="$temp/valgrind.log" \
+    -- "$@" || status=$?
+
+# Prints the named seabed.<key> value from Valgrind's log.
+value() {
+    sed -n "s/^==[0-9]*== seabed\\.$1=\\([0-9][0-9]*\\)\$/\\1/p" "$temp/valgrind.log" 2> /dev/null || true
+}
+
+peak=$(value peak_bytes)
+allocations=$(value allocations)
+allocated=$(value allocated_bytes)
+sections=$(value sections)
+if [[ $status != 0 || ! $peak =~ ^[0-9]+$ || ! $allocations =~ ^[0-9]+$ ||
+    ! $allocated =~ ^[0-9]+$ || ! $sections =~ ^[0-9]+$ ]]; then
+    cat -- "$temp/valgrind.log" >&2 2> /dev/null || true
+    exit $((status == 0 ? 1 : status))
+fi
+
+echo "seabed.peak_bytes=$peak" >&2
+echo "seabed.allocations=$allocations" >&2
+echo "seabed.allocated_bytes=$allocated" >&2
+echo "seabed.sections=$sections" >&2

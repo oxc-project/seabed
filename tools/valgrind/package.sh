@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds Valgrind from tools/valgrind/src and packages callgrind with the seabed-valgrind wrapper.
+# Builds Valgrind from tools/valgrind/src and packages callgrind and DHAT with the seabed-valgrind
+# and seabed-memory wrappers.
 #
 #   bash package.sh <archive> [build-dir]
 #
@@ -48,10 +49,14 @@ make -C "$build" install DESTDIR="$stage" > /dev/null
 prefix="$stage/seabed-valgrind"
 lib="$prefix/libexec/valgrind"
 install -m 755 "$source_dir/seabed-valgrind" "$bundle/seabed-valgrind"
+install -m 755 "$source_dir/seabed-memory" "$bundle/seabed-memory"
 install -D -m 755 "$prefix/bin/valgrind" "$bundle/valgrind/bin/valgrind"
-# VALGRIND_LIB points the launcher here; callgrind needs only the tool and the core preload.
+# VALGRIND_LIB points the launcher here. Callgrind needs only the tool and the core preload; DHAT
+# also preloads its replacement malloc.
 install -D -m 755 "$lib/callgrind-$platform" "$bundle/valgrind/lib/callgrind-$platform"
+install -m 755 "$lib/dhat-$platform" "$bundle/valgrind/lib/dhat-$platform"
 install -m 755 "$lib/vgpreload_core-$platform.so" "$bundle/valgrind/lib/vgpreload_core-$platform.so"
+install -m 755 "$lib/vgpreload_dhat-$platform.so" "$bundle/valgrind/lib/vgpreload_dhat-$platform.so"
 install -m 644 "$lib/default.supp" "$bundle/valgrind/lib/default.supp"
 install -m 644 "$source_dir/../../LICENSE" "$bundle/LICENSE"
 install -m 644 "$src/COPYING" "$bundle/LICENSE-Valgrind"
