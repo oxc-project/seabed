@@ -6,14 +6,14 @@ const countFormat = new Intl.NumberFormat("en-US");
 export const METRIC_LABEL: Record<Metric, string> = {
   instructions: "Instructions",
   cycles: "Estimated cycles",
-  size: "Binary size",
+  size: "File size",
 };
 
 /** Each metric as a noun phrase, as in "amd64 instruction counts". */
 export const METRIC_NOUN: Record<Metric, string> = {
   instructions: "instruction counts",
   cycles: "estimated cycles",
-  size: "binary sizes",
+  size: "file sizes",
 };
 
 const listFormat = new Intl.ListFormat("en-US", { type: "conjunction" });

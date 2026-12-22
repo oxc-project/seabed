@@ -19,6 +19,10 @@ compares each pull request with its base, and reports the result on the pull req
    The base commit also matches runs that measured the same tree under another commit. A stacked
    pull request's base is never measured itself, but once the stack is rebased, the merge commit of
    the pull request below has the same tree, so each pull request compares with the one below it.
+   A run on the default branch (a push or a `workflow_dispatch`) whose benchmark has no baseline
+   among those commits compares it with the latest earlier run on the default branch that measured
+   it. That's how results uploaded only now and then, such as file sizes from each release, compare
+   with the previous release. Pull requests never fall back: their baseline is their base.
 4. A change beyond 1% (`THRESHOLD` in `src/compare.ts`) counts as a regression or improvement.
    Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
    listed as not measured.
@@ -127,7 +131,7 @@ issued with audience `seabed`:
 `metric` is `instructions` (the default), `cycles`, for estimated cycles from `tools/valgrind`, or
 `size`, for the sizes of built files in bytes from the [size action](../actions/size). A run keeps
 each metric separately and compares it only against the same metric, so instruction counts,
-estimated cycles and binary sizes for one commit can come from separate uploads.
+estimated cycles and file sizes for one commit can come from separate uploads.
 
 `POST /api/v1/fork-runs`, unauthenticated, announces a fork's workflow run, which Seabed reads from
 GitHub once it finishes. It answers 202 when it schedules the run, 200 when the run was already

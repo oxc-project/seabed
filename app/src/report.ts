@@ -309,17 +309,21 @@ function baselineLine(reports: readonly ArchReport[]): string {
   if (run === undefined || baselines.length === 0) return "No baseline found.";
   const [nearest, ...others] = baselines;
   let text = `Compared with ${commitLink(run, nearest.sha)}`;
-  if (nearest.depth > 0) text += ` (${plural(nearest.depth, "commit")} before the base)`;
+  if (nearest.depth === null) text += " (the previous run on the default branch that measured them)";
+  else if (nearest.depth > 0) text += ` (${plural(nearest.depth, "commit")} before the base)`;
   if (others.length > 0) text += ` and ${plural(others.length, "older commit")} for some benchmarks`;
   return `${text}.`;
 }
 
-function baselineCommits(rows: readonly Row[]): { sha: string; depth: number }[] {
-  const bySha = new Map<string, number>();
+/** Each baseline commit once, nearest first. Earlier runs beyond the ancestors come last. */
+function baselineCommits(rows: readonly Row[]): { sha: string; depth: number | null }[] {
+  const bySha = new Map<string, number | null>();
   for (const row of rows) {
     if (row.base !== null) bySha.set(row.base.sha, row.base.depth);
   }
-  return [...bySha].map(([sha, depth]) => ({ sha, depth })).sort((a, b) => a.depth - b.depth);
+  return [...bySha]
+    .map(([sha, depth]) => ({ sha, depth }))
+    .sort((a, b) => (a.depth ?? Infinity) - (b.depth ?? Infinity));
 }
 
 function code(name: string): string {

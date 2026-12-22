@@ -9,7 +9,7 @@ describe("uploadBodySchema", () => {
     expect(uploadBodySchema.parse(body)).toEqual({ ...body, metric: "instructions" });
   });
 
-  it("accepts estimated cycles and binary sizes, and rejects unknown metrics", () => {
+  it("accepts estimated cycles and file sizes, and rejects unknown metrics", () => {
     const body = { arch: "amd64", benchmarks: { parser: 1 } };
     expect(uploadBodySchema.parse({ ...body, metric: "cycles" }).metric).toBe("cycles");
     expect(uploadBodySchema.parse({ ...body, metric: "size" }).metric).toBe("size");

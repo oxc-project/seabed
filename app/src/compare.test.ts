@@ -31,6 +31,16 @@ describe("pickBaselines", () => {
     expect(picked.get("parser")).toEqual({ value: 110, sha: SHA_A, depth: 1 });
     expect(picked.get("linter")).toEqual({ value: 50, sha: SHA_B, depth: 3 });
   });
+
+  it("prefers any ancestor to an earlier run beyond the ancestors", () => {
+    const picked = pickBaselines([
+      { benchmark: "oxlint", value: 100, sha: SHA_B, depth: null },
+      { benchmark: "oxlint", value: 110, sha: SHA_A, depth: 99 },
+      { benchmark: "oxfmt", value: 50, sha: SHA_B, depth: null },
+    ]);
+    expect(picked.get("oxlint")).toEqual({ value: 110, sha: SHA_A, depth: 99 });
+    expect(picked.get("oxfmt")).toEqual({ value: 50, sha: SHA_B, depth: null });
+  });
 });
 
 describe("compare", () => {
