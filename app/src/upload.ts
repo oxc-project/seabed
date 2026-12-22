@@ -15,7 +15,7 @@ export const benchmarksSchema = z
 
 export const uploadBodySchema = z.object({
   arch: z.enum(ARCHES),
-  /** What the counts measure. Uploads from before metrics existed are instructions. */
+  /** What the counts measure, such as file sizes in bytes. Uploads from before metrics existed are instructions. */
   metric: z.enum(METRICS).default("instructions"),
   /** The pull request's head commit, from the event payload. */
   head_sha: shaSchema.optional(),

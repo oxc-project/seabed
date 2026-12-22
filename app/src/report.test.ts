@@ -220,6 +220,53 @@ describe("cycles", () => {
   });
 });
 
+describe("file sizes", () => {
+  it("lists three metrics in the title and gives sizes their own column", () => {
+    const instructions = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
+    const withSizes: ArchReport = {
+      ...instructions,
+      comparisons: [
+        ...instructions.comparisons,
+        { metric: "cycles", comparison: comparisonOf({ parser: 1400 }, { parser: atBase(1400) }) },
+        { metric: "size", comparison: comparisonOf({ oxlint: 10_300_000 }, { oxlint: atBase(10_000_000) }) },
+      ],
+    };
+    const comment = renderPullComment(123, [withSizes]);
+    expect(comment).toContain("## Seabed instruction counts, estimated cycles, and file sizes\n");
+    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | File size |");
+    expect(comment).toContain("| `oxlint` |  |  | 🔴 **+3.00%** |");
+    expect(comment).toContain("&metric=size");
+  });
+
+  it("shows exact byte counts for a run that measured only sizes", () => {
+    const run = report("amd64", {}, {}).run;
+    const markdown = renderRunReport({
+      run,
+      comparisons: [
+        { metric: "size", comparison: comparisonOf({ oxlint: 10_050_000 }, { oxlint: atBase(10_000_000) }) },
+      ],
+    });
+    expect(markdown).toContain("## Seabed file sizes\n");
+    expect(markdown).toContain("Compared with [`3333333`]");
+    expect(markdown).toContain("| `oxlint` | 10,000,000 | 10,050,000 | +0.50% |");
+  });
+
+  it("names the previous run on the default branch as the baseline of a release", () => {
+    const run = { ...report("amd64", {}, {}).run, prNumber: null, headSha: null, baseSha: null, sha: HEAD };
+    const previous: Baseline = { value: 10_000_000, sha: OLDER, depth: null };
+    const markdown = renderRunReport({
+      run,
+      comparisons: [
+        { metric: "size", comparison: comparisonOf({ "oxlint.node": 10_200_000 }, { "oxlint.node": previous }) },
+      ],
+    });
+    expect(markdown).toContain(
+      "Compared with [`4444444`](https://github.com/oxc-project/oxc/commit/4444444444444444444444444444444444444444) (the previous run on the default branch that measured them).",
+    );
+    expect(markdown).toContain("| `oxlint.node` | 10,000,000 | 10,200,000 | 🔴 **+2.00%** |");
+  });
+});
+
 describe("runs from forks", () => {
   it("notes that a fork's counts never become a baseline", () => {
     const trusted = report("amd64", { parser: 1100 }, { parser: atBase(1000) });
@@ -246,7 +293,7 @@ describe("memory", () => {
 
   it("lists every metric in the title and the table", () => {
     const comment = renderPullComment(123, [withMemory()]);
-    expect(comment).toContain("Seabed instruction counts, estimated cycles, peak memory and allocation counts");
+    expect(comment).toContain("Seabed instruction counts, estimated cycles, peak memory, and allocation counts");
     expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | Peak memory (bytes) | Allocations |");
     expect(comment).toContain("+∞");
     expect(comment).toContain("&metric=memory");

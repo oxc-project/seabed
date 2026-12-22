@@ -8,7 +8,7 @@ import {
   type MetricComparison,
   type Summaries,
 } from "./compare";
-import { DEFAULT_BRANCH_REF, METRICS, type Arch, type Metric } from "./constants";
+import { DEFAULT_BRANCH_EVENTS, DEFAULT_BRANCH_REF, METRICS, type Arch, type Metric } from "./constants";
 import { buildTrends, type TrendRow } from "./trend";
 
 export type Run = typeof runs.$inferSelect;
@@ -162,9 +162,47 @@ async function baselineCandidates(run: Run, metric: Metric): Promise<BaselineCan
   `);
 }
 
+/** Runs that form the default branch's history. */
+function onDefaultBranch() {
+  return and(inArray(runs.event, DEFAULT_BRANCH_EVENTS), eq(runs.ref, DEFAULT_BRANCH_REF));
+}
+
+/**
+ * For a trusted run on the default branch, each named benchmark's latest measurement from an
+ * earlier run on that branch. Benchmarks measured only now and then, such as sizes uploaded by each
+ * release, have none among the run's recent ancestors, so they compare with the previous run that
+ * measured them. Pull requests never fall back: they compare with their base or not at all.
+ */
+async function earlierRunCandidates(run: Run, metric: Metric, benchmarks: string[]): Promise<BaselineCandidate[]> {
+  if (benchmarks.length === 0 || !run.trusted || run.ref !== DEFAULT_BRANCH_REF) return [];
+  if (!DEFAULT_BRANCH_EVENTS.includes(run.event)) return [];
+  const rows = await db.all<{ benchmark: string; value: number; sha: string }>(sql`
+    WITH candidates AS (
+      SELECT
+        m.benchmark AS benchmark,
+        m.value AS value,
+        r.sha AS sha,
+        ROW_NUMBER() OVER (PARTITION BY m.benchmark ORDER BY r.created_at DESC, r.id DESC) AS position
+      FROM measurements AS m
+      JOIN runs AS r ON r.id = m.run_id
+      WHERE m.metric = ${metric}
+        AND m.benchmark IN (SELECT value FROM json_each(${JSON.stringify(benchmarks)}))
+        AND r.repository = ${run.repository} AND r.arch = ${run.arch} AND r.id <> ${run.id} AND r.trusted = 1
+        AND r.ref = ${DEFAULT_BRANCH_REF}
+        AND r.event IN (SELECT value FROM json_each(${JSON.stringify(DEFAULT_BRANCH_EVENTS)}))
+        AND r.created_at < ${run.createdAt}
+    )
+    SELECT benchmark, value, sha FROM candidates WHERE position = 1
+  `);
+  return rows.map((row) => ({ ...row, depth: null }));
+}
+
 export async function loadComparison(run: Run, metric: Metric): Promise<Comparison> {
   const [head, candidates] = await Promise.all([headMeasurements(run.id, metric), baselineCandidates(run, metric)]);
-  return compare(head, pickBaselines(candidates));
+  const baselines = pickBaselines(candidates);
+  const missing = [...head.keys()].filter((benchmark) => !baselines.has(benchmark));
+  const earlier = await earlierRunCandidates(run, metric, missing);
+  return compare(head, pickBaselines([...candidates, ...earlier]));
 }
 
 /** A comparison for each metric the run measured. Every run has measured at least one. */
@@ -241,7 +279,7 @@ export async function recentMainRuns(repository: string, limit: number): Promise
   return db
     .select()
     .from(runs)
-    .where(and(eq(runs.repository, repository), eq(runs.event, "push"), eq(runs.ref, DEFAULT_BRANCH_REF)))
+    .where(and(eq(runs.repository, repository), onDefaultBranch()))
     .orderBy(desc(runs.createdAt))
     .limit(limit);
 }
@@ -281,8 +319,7 @@ export async function benchmarkHistory(
         eq(measurements.metric, metric),
         eq(runs.repository, repository),
         eq(runs.arch, arch),
-        eq(runs.event, "push"),
-        eq(runs.ref, DEFAULT_BRANCH_REF),
+        onDefaultBranch(),
       ),
     )
     .orderBy(desc(runs.createdAt))
@@ -343,14 +380,7 @@ export async function mainTrend(repository: string, arch: Arch, metric: Metric, 
   const recent = await db
     .select({ id: runs.id, sha: runs.sha, createdAt: runs.createdAt })
     .from(runs)
-    .where(
-      and(
-        eq(runs.repository, repository),
-        eq(runs.arch, arch),
-        eq(runs.event, "push"),
-        eq(runs.ref, DEFAULT_BRANCH_REF),
-      ),
-    )
+    .where(and(eq(runs.repository, repository), eq(runs.arch, arch), onDefaultBranch()))
     .orderBy(desc(runs.createdAt))
     .limit(limit);
   const commits = recent.reverse();

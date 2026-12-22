@@ -6,6 +6,7 @@ const countFormat = new Intl.NumberFormat("en-US");
 export const METRIC_LABEL: Record<Metric, string> = {
   instructions: "Instructions",
   cycles: "Estimated cycles",
+  size: "File size",
   memory: "Peak memory (bytes)",
   allocations: "Allocations",
 };
@@ -14,6 +15,7 @@ export const METRIC_LABEL: Record<Metric, string> = {
 export const METRIC_NOUN: Record<Metric, string> = {
   instructions: "instruction counts",
   cycles: "estimated cycles",
+  size: "file sizes",
   memory: "peak memory",
   allocations: "allocation counts",
 };
@@ -27,9 +29,11 @@ export function relativeChange(value: number, base: number): number {
   return (value - base) / base;
 }
 
-/** Joins words as in "a, b and c". */
-export function joinList(words: readonly string[]): string {
-  return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+const listFormat = new Intl.ListFormat("en-US", { type: "conjunction" });
+
+/** Joins phrases as in "a, b, and c". */
+export function formatList(items: readonly string[]): string {
+  return listFormat.format(items);
 }
 
 export function formatCount(value: number): string {

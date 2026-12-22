@@ -1,0 +1,49 @@
+name: Seabed size
+description: Upload the sizes of any files, such as release binaries, libraries or archives, to Seabed and track them over time.
+
+inputs:
+  files:
+    description: >-
+      The files to measure, one per line: a glob pattern, whose files are each named by their path
+      relative to working-directory, or name=path to name one file. ** matches any number of
+      directories. A pattern that matches no files fails. Use the same names on every upload.
+    required: true
+  working-directory:
+    description: The directory that patterns and paths are relative to.
+    default: "."
+  url:
+    description: The Seabed app to upload to.
+    default: https://oxc-seabed.void.app
+  arch:
+    description: amd64 or arm64, the architecture the files were built for. Detected from the runner when empty.
+    default: ""
+
+outputs:
+  url:
+    description: The report for this upload.
+    value: ${{ steps.size.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - id: size
+      shell: bash
+      env:
+        SEABED_FILES: ${{ inputs.files }}
+        SEABED_DIRECTORY: ${{ inputs.working-directory }}
+        SEABED_URL: ${{ inputs.url }}
+        SEABED_ARCH: ${{ inputs.arch }}
+      run: bash "$GITHUB_ACTION_PATH/size.sh"
+    # Pull requests from forks get no OIDC token, so their sizes go to Seabed as an artifact.
+    - if: steps.size.outputs.fork-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.size.outputs.fork-artifact }}
+        path: ${{ steps.size.outputs.fork-dir }}
+        if-no-files-found: error
+        retention-days: 7
+    - if: steps.size.outputs.fork-dir != ''
+      shell: bash
+      env:
+        SEABED_URL: ${{ inputs.url }}
+      run: bash "$GITHUB_ACTION_PATH/../upload/announce.sh"

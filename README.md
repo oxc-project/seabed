@@ -8,6 +8,7 @@ Tools for benchmarking Oxc.
   ([`seabed-memory`](tools/valgrind#peak-memory-and-allocations)).
 - [The upload action](actions/upload) sends those counts to Seabed from GitHub Actions.
 - [The criterion action](actions/criterion) counts every benchmark in criterion executables and uploads them.
+- [The size action](actions/size) uploads the sizes of whatever files you build.
 - [The Seabed app](app) compares each pull request with its base and reports on the pull request.
 
 Seabed is MIT licensed, except `tools/valgrind/src`, which is Valgrind's source with Seabed's

@@ -15,6 +15,7 @@ Seabed keeps each metric separately and compares a metric only with the same met
 to `cycles` for counts from `seabed-valgrind`, or to `memory` or `allocations` for the peak heap
 bytes or allocation counts from `seabed-memory`, either as the input or as a `"metric"` field in the
 file. A job can upload several metrics for the same commit, and the report shows each.
+For the sizes of files in bytes, use the [size action](../size), which uploads them as `size`.
 
 ```yaml
 jobs:
@@ -62,6 +63,6 @@ jobs:
 | Input     | Default                       | Description                                              |
 | --------- | ----------------------------- | -------------------------------------------------------- |
 | `results` | required                      | Path to the JSON file.                                   |
-| `metric`  | the file's, or `instructions` | `instructions`, `cycles`, `memory` or `allocations`.     |
+| `metric`  | the file's, or `instructions` | `instructions`, `cycles`, `size`, `memory` or `allocations`. |
 | `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                             |
 | `arch`    | detected                      | `amd64` or `arm64`, to override the detection.           |
