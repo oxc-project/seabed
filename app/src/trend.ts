@@ -1,3 +1,5 @@
+import { relativeChange } from "./format";
+
 /** One push to main, oldest first in a trend. */
 export interface TrendCommit {
   sha: string;
@@ -23,7 +25,7 @@ export interface Trend {
   changes: TrendChange[];
   first: number;
   last: number;
-  /** `last / first - 1` over the commits shown. */
+  /** `last / first - 1` over the commits shown; see `relativeChange` for counts of zero. */
   rangeChange: number;
 }
 
@@ -67,7 +69,7 @@ function trendOf(name: string, values: readonly (number | undefined)[]): Trend {
     previous = value;
   }
   const last = previous!;
-  return { name, stretches, changes, first: first!, last, rangeChange: last / first! - 1 };
+  return { name, stretches, changes, first: first!, last, rangeChange: relativeChange(last, first!) };
 }
 
 /** Every measured commit's value, redrawn from a trend's kept points. */

@@ -3,6 +3,7 @@ import { compare, type Baseline, type Comparison } from "./compare";
 import {
   COMMENT_MARKER,
   FORK_NOTE,
+  MAX_STATUS_DESCRIPTION,
   commitStatus,
   headline,
   renderPullComment,
@@ -226,5 +227,36 @@ describe("runs from forks", () => {
     expect(renderPullComment(123, [trusted])).not.toContain(FORK_NOTE);
     expect(renderPullComment(123, [fork])).toContain(FORK_NOTE);
     expect(renderRunReport(fork)).toContain(FORK_NOTE);
+  });
+});
+
+describe("memory", () => {
+  function withMemory(): ArchReport {
+    const instructions = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
+    return {
+      ...instructions,
+      comparisons: [
+        ...instructions.comparisons,
+        { metric: "cycles", comparison: comparisonOf({ parser: 1500 }, { parser: atBase(1500) }) },
+        { metric: "memory", comparison: comparisonOf({ parser: 2_400_000 }, { parser: atBase(2_000_000) }) },
+        { metric: "allocations", comparison: comparisonOf({ parser: 3 }, { parser: atBase(0) }) },
+      ],
+    };
+  }
+
+  it("lists every metric in the title and the table", () => {
+    const comment = renderPullComment(123, [withMemory()]);
+    expect(comment).toContain("Seabed instruction counts, estimated cycles, peak memory and allocation counts");
+    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | Peak memory (bytes) | Allocations |");
+    expect(comment).toContain("+∞");
+    expect(comment).toContain("&metric=memory");
+  });
+
+  it("keeps a status for four metrics within GitHub's limit", () => {
+    const status = commitStatus(
+      withMemory().comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary })),
+    );
+    expect(status).toEqual({ state: "failure", description: "memory: 1 regressed; allocations: 1 regressed" });
+    expect(status.description.length).toBeLessThanOrEqual(MAX_STATUS_DESCRIPTION);
   });
 });

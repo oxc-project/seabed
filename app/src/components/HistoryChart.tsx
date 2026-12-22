@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent } from "react";
-import { formatChange, formatCount, shortSha } from "../format";
+import { formatChange, formatCount, relativeChange, shortSha } from "../format";
 import { formatTime } from "./time";
 
 export interface HistoryPoint {
@@ -97,7 +97,7 @@ export function HistoryChart({ points, label }: { points: readonly HistoryPoint[
           </span>
           {previous !== null && (
             <span style={{ display: "block" }}>
-              {formatChange((point.value - previous.value) / previous.value)} vs previous
+              {formatChange(relativeChange(point.value, previous.value))} vs previous
             </span>
           )}
         </div>

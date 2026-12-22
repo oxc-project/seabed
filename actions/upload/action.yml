@@ -1,12 +1,12 @@
 name: Seabed upload
-description: Upload counts measured with seabed-inscount or seabed-valgrind to Seabed and compare them with the base branch.
+description: Upload counts measured with seabed-inscount, seabed-valgrind or seabed-memory to Seabed and compare them with the base branch.
 
 inputs:
   results:
     description: 'Path to a JSON file shaped like {"benchmarks": {"<name>": <count>}}.'
     required: true
   metric:
-    description: What the counts measure, instructions or cycles. Defaults to the file's "metric", or instructions.
+    description: What the counts measure, instructions, cycles, memory (peak heap bytes) or allocations. Defaults to the file's "metric", or instructions.
     default: ""
   url:
     description: The Seabed app to upload to.

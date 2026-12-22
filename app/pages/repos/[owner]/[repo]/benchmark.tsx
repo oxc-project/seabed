@@ -3,7 +3,7 @@ import { routeUrl } from "void/routes";
 import { ARCHES, METRICS } from "../../../../src/constants";
 import { HistoryChart } from "../../../../src/components/HistoryChart";
 import { formatTime } from "../../../../src/components/time";
-import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, shortSha } from "../../../../src/format";
+import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, relativeChange, shortSha } from "../../../../src/format";
 import type { Props } from "./benchmark.server";
 
 export default function BenchmarkPage({ owner, repo, repository, name, arch, metric, points, limit }: Props) {
@@ -89,7 +89,7 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, met
                     <td className="num muted">{formatTime(point.createdAt)}</td>
                     <td className="num">{formatCount(point.value)}</td>
                     <td className="num muted">
-                      {previous === undefined ? "" : formatChange((point.value - previous.value) / previous.value)}
+                      {previous === undefined ? "" : formatChange(relativeChange(point.value, previous.value))}
                     </td>
                   </tr>
                 ))}

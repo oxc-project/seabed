@@ -71,7 +71,7 @@ function Trends({ owner, repo, arch, metric, commits, trends }: Props) {
   const shown = needle === "" ? trends : trends.filter((trend) => trend.name.toLowerCase().includes(needle));
   const changed = shown
     .filter((trend) => trend.changes.length > 0)
-    .sort((a, b) => Math.abs(b.rangeChange) - Math.abs(a.rangeChange) || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => byMagnitude(b.rangeChange, a.rangeChange) || (a.name < b.name ? -1 : 1));
   const unchanged = shown.filter((trend) => trend.changes.length === 0);
   const card = (trend: Trend) => (
     <TrendCard key={trend.name} trend={trend} commits={commits} owner={owner} repo={repo} arch={arch} metric={metric} />
@@ -172,4 +172,11 @@ function TrendTabs<T extends string>({
 function trendUrl(owner: string, repo: string, arch: Arch, metric: Metric) {
   const query = { ...(arch === "amd64" ? {} : { arch }), ...(metric === "instructions" ? {} : { metric }) };
   return routeUrl("/repos/[owner]/[repo]", { params: { owner, repo }, query });
+}
+
+/** Compares magnitudes without subtracting, which gives NaN for two unbounded changes. */
+function byMagnitude(x: number, y: number): number {
+  const a = Math.abs(x);
+  const b = Math.abs(y);
+  return a === b ? 0 : a > b ? 1 : -1;
 }

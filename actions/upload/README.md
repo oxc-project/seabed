@@ -12,8 +12,9 @@ Write the counts to a JSON file. Use the same benchmark names on every commit.
 ```
 
 Seabed keeps each metric separately and compares a metric only with the same metric. Set `metric`
-to `cycles` for counts from `seabed-valgrind`, either as the input or as a `"metric"` field in the
-file. A job can upload instructions and cycles for the same commit, and the report shows both.
+to `cycles` for counts from `seabed-valgrind`, or to `memory` or `allocations` for the peak heap
+bytes or allocation counts from `seabed-memory`, either as the input or as a `"metric"` field in the
+file. A job can upload several metrics for the same commit, and the report shows each.
 
 ```yaml
 jobs:
@@ -61,6 +62,6 @@ jobs:
 | Input     | Default                       | Description                                              |
 | --------- | ----------------------------- | -------------------------------------------------------- |
 | `results` | required                      | Path to the JSON file.                                   |
-| `metric`  | the file's, or `instructions` | `instructions` or `cycles`: what the counts measure.     |
+| `metric`  | the file's, or `instructions` | `instructions`, `cycles`, `memory` or `allocations`.     |
 | `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                             |
 | `arch`    | detected                      | `amd64` or `arm64`, to override the detection.           |

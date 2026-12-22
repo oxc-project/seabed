@@ -1,6 +1,6 @@
 import { METRICS, type Arch, type Metric } from "./constants";
 import { THRESHOLD, type Comparison, type MetricComparison, type Row, type Summary } from "./compare";
-import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, plural, shortSha } from "./format";
+import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, joinList, plural, shortSha } from "./format";
 
 export const COMMENT_MARKER = "<!-- seabed-report -->";
 
@@ -33,7 +33,7 @@ function title(reports: readonly ArchReport[]): string {
   const measured = METRICS.filter((metric) =>
     reports.some((report) => report.comparisons.some((entry) => entry.metric === metric)),
   );
-  return `Seabed ${(measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]).join(" and ")}`;
+  return `Seabed ${joinList((measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]))}`;
 }
 
 export function headline(reports: readonly ArchReport[], prNumber: number | null): string {
@@ -104,27 +104,41 @@ export interface CommitStatus {
   description: string;
 }
 
+/** GitHub cuts a commit status's description off after this many characters. */
+export const MAX_STATUS_DESCRIPTION = 140;
+
 /** One status for all of a run's metrics. It fails when any metric regressed. */
 export function commitStatus(entries: readonly { metric: Metric; summary: Summary }[]): CommitStatus {
   if (entries.length === 1) return summaryStatus(entries[0].summary);
-  const statuses = entries.map(({ metric, summary }) => ({ metric, status: summaryStatus(summary) }));
-  return {
-    state: statuses.some(({ status }) => status.state === "failure") ? "failure" : "success",
-    description: statuses.map(({ metric, status }) => `${metric}: ${status.description}`).join("; "),
-  };
+  const statuses = entries.map(({ metric, summary }) => ({ metric, summary, status: summaryStatus(summary) }));
+  const state = statuses.some(({ status }) => status.state === "failure") ? "failure" : "success";
+  const description = statuses.map(({ metric, status }) => `${metric}: ${status.description}`).join("; ");
+  if (description.length <= MAX_STATUS_DESCRIPTION) return { state, description };
+  // Too long for every metric's geomean: name only the metrics that changed, by their counts.
+  const changed = statuses.flatMap(({ metric, summary }) => {
+    const counts = changeCounts(summary);
+    return counts.length > 0 ? [`${metric}: ${counts.join(", ")}`] : [];
+  });
+  return { state, description: changed.length > 0 ? changed.join("; ") : `No changes over ${formatThreshold()}` };
 }
 
 function summaryStatus(summary: Summary): CommitStatus {
   if (!summary.baselineFound) return { state: "success", description: "No baseline yet" };
-  const parts: string[] = [];
-  if (summary.regressed > 0) parts.push(`${summary.regressed} regressed`);
-  if (summary.improved > 0) parts.push(`${summary.improved} improved`);
+  const parts = changeCounts(summary);
   if (parts.length === 0) parts.push(`No changes over ${formatThreshold()}`);
   if (summary.geomeanChange !== null) parts.push(`geomean ${formatChange(summary.geomeanChange)}`);
   return {
     state: summary.regressed > 0 ? "failure" : "success",
     description: parts.join(", "),
   };
+}
+
+/** "1 regressed" and "2 improved", for those that happened. */
+function changeCounts(summary: Summary): string[] {
+  const parts: string[] = [];
+  if (summary.regressed > 0) parts.push(`${summary.regressed} regressed`);
+  if (summary.improved > 0) parts.push(`${summary.improved} improved`);
+  return parts;
 }
 
 /** One column of the table: a metric measured on one architecture. */
