@@ -28,9 +28,9 @@ fi
 # The input wins over the file's "metric"; counts are instructions unless either says otherwise.
 metric=${SEABED_METRIC:-$(jq -r '.metric // "instructions"' "$results")}
 case "$metric" in
-    instructions | cycles) ;;
+    instructions | cycles | size) ;;
     *)
-        echo "::error::metric must be instructions or cycles, not '$metric'." >&2
+        echo "::error::metric must be instructions, cycles or size, not '$metric'." >&2
         exit 1
         ;;
 esac

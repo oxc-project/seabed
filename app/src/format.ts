@@ -3,10 +3,25 @@ import type { Metric } from "./constants";
 const countFormat = new Intl.NumberFormat("en-US");
 
 /** Headings and column labels for each metric. */
-export const METRIC_LABEL: Record<Metric, string> = { instructions: "Instructions", cycles: "Estimated cycles" };
+export const METRIC_LABEL: Record<Metric, string> = {
+  instructions: "Instructions",
+  cycles: "Estimated cycles",
+  size: "File size",
+};
 
 /** Each metric as a noun phrase, as in "amd64 instruction counts". */
-export const METRIC_NOUN: Record<Metric, string> = { instructions: "instruction counts", cycles: "estimated cycles" };
+export const METRIC_NOUN: Record<Metric, string> = {
+  instructions: "instruction counts",
+  cycles: "estimated cycles",
+  size: "file sizes",
+};
+
+const listFormat = new Intl.ListFormat("en-US", { type: "conjunction" });
+
+/** Joins phrases as in "a, b, and c". */
+export function formatList(items: readonly string[]): string {
+  return listFormat.format(items);
+}
 
 export function formatCount(value: number): string {
   return countFormat.format(value);

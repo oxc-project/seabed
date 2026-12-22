@@ -13,8 +13,12 @@ export const STATUS_ORDER: readonly Status[] = ["regressed", "improved", "new", 
 export interface Baseline {
   value: number;
   sha: string;
-  /** Position in the run's ancestor list: 0 is the base commit itself. */
-  depth: number;
+  /**
+   * Position in the run's ancestor list: 0 is the base commit itself. Null for an earlier run on the
+   * default branch beyond those ancestors, the baseline for benchmarks measured only now and then,
+   * such as sizes uploaded by each release.
+   */
+  depth: number | null;
 }
 
 export interface BaselineCandidate extends Baseline {
@@ -70,7 +74,7 @@ export function pickBaselines(candidates: Iterable<BaselineCandidate>): Map<stri
   const baselines = new Map<string, Baseline>();
   for (const { benchmark, value, sha, depth } of candidates) {
     const current = baselines.get(benchmark);
-    if (current === undefined || depth < current.depth) {
+    if (current === undefined || (depth ?? Infinity) < (current.depth ?? Infinity)) {
       baselines.set(benchmark, { value, sha, depth });
     }
   }
