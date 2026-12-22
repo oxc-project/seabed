@@ -1,12 +1,16 @@
 name: Seabed size
-description: Upload the sizes of built files, such as release binaries, to Seabed and compare them with the base branch.
+description: Upload the sizes of any files, such as release binaries, libraries or archives, to Seabed and track them over time.
 
 inputs:
   files:
     description: >-
-      The files to measure, one per line, as name=path. A bare path is named after its file. Use the
-      same names on every commit.
+      The files to measure, one per line: a glob pattern, whose files are each named by their path
+      relative to working-directory, or name=path to name one file. ** matches any number of
+      directories. A pattern that matches no files fails. Use the same names on every upload.
     required: true
+  working-directory:
+    description: The directory that patterns and paths are relative to.
+    default: "."
   url:
     description: The Seabed app to upload to.
     default: https://oxc-seabed.void.app
@@ -26,6 +30,7 @@ runs:
       shell: bash
       env:
         SEABED_FILES: ${{ inputs.files }}
+        SEABED_DIRECTORY: ${{ inputs.working-directory }}
         SEABED_URL: ${{ inputs.url }}
         SEABED_ARCH: ${{ inputs.arch }}
       run: bash "$GITHUB_ACTION_PATH/size.sh"

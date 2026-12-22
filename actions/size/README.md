@@ -1,56 +1,67 @@
 # Seabed size action
 
-Upload the sizes of built files, such as release binaries, to Seabed in bytes. Seabed stores them as
-the `size` metric, compares each pull request with its base like any other metric, and reports them
-in the same pull request comment.
+Upload the sizes of any files to Seabed, in bytes: release binaries, Node-API addons, WebAssembly
+modules, archives, bundles. Seabed stores them as the `size` metric, charts each file's history on
+the repository page, and compares every upload with the last one.
+
+The cheapest way to track what you ship is to measure it where you already build it: in the release
+workflow. Add a job after the builds that downloads their artifacts and uploads their sizes.
 
 ```yaml
 jobs:
+  # ... the jobs that build and upload the release artifacts ...
+
   size:
-    runs-on: ubuntu-24.04
+    needs: [build]
+    runs-on: ubuntu-latest
+    # Sizes are for tracking. A Seabed outage shouldn't fail the release.
+    continue-on-error: true
     permissions:
-      contents: read
       id-token: write # Authenticates the upload.
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - run: cargo build --release --bin oxlint --bin oxfmt
+          path: artifacts
       - uses: oxc-project/seabed/actions/size@<commit-sha>
         with:
+          working-directory: artifacts
           files: |
-            oxlint=target/release/oxlint
-            oxfmt=target/release/oxfmt
+            **/*.node
+            **/*.wasm
+            **/*.tar.gz
+            **/*.zip
 ```
 
-- Each line of `files` is `name=path`. A bare path is named after its file. Use the same names on
-  every commit.
-- The architecture comes from the runner. Set `arch` when the files are cross-compiled for the other
-  one.
+- Each line of `files` is a glob pattern, and each file it matches is named by its path relative to
+  `working-directory`, such as `bindings-x86_64-unknown-linux-gnu/app.linux-x64-gnu.node`. Or write
+  `name=path` to name one file yourself. Use names that stay the same from release to release, so
+  leave versions out of them.
+- A pattern that matches no files fails the step, so a renamed artifact doesn't silently drop out.
+- Files for every target can come from one job. The upload's architecture is the runner's; put the
+  target in the name, as artifact names usually do.
+- Runs on the default branch compare each file with the latest earlier run that measured it, even
+  hundreds of commits back. That's the previous release. Pull requests compare with their base, as
+  for every metric, so a workflow can also upload sizes on pull requests.
 - Pull requests from forks work as with the [upload action](../upload): the sizes go to Seabed as an
   artifact.
 
-## Measure what you ship
+| Input               | Default                       | Description                                          |
+| ------------------- | ----------------------------- | ---------------------------------------------------- |
+| `files`             | required                      | Glob patterns or `name=path` lines, one per line.    |
+| `working-directory` | `.`                           | The directory patterns and paths are relative to.    |
+| `url`               | `https://oxc-seabed.void.app` | The Seabed app to upload to.                         |
+| `arch`              | detected                      | `amd64` or `arm64`, to override the detection.       |
 
-Build with the profile you release with. Sizes are deterministic for the same profile and source,
-but a cheaper profile doesn't track the release binary's changes. Measured on Oxc over 40 commits,
-building `oxlint` and `oxfmt`:
+## Why not measure every pull request
 
-| Profile                     | Rebuild | `oxlint` change | `oxfmt` change |
-| --------------------------- | ------: | --------------: | -------------: |
-| Release: fat LTO, 1 CGU     |   173 s |   +33,088 bytes |      +16 bytes |
-| Fat LTO, 16 codegen units   |   144 s |  +231,936 bytes |      +16 bytes |
-| Thin LTO, 16 codegen units  |    67 s |   +68,912 bytes |  +16,272 bytes |
-| No LTO, 16 codegen units    |    48 s |   +50,816 bytes |  +17,200 bytes |
+Measuring a pull request means building it the way you release it, and a cheaper profile doesn't
+track the release binary. Built at two Oxc commits 40 apart:
 
-More codegen units change how code is partitioned and inlined from commit to commit, and without fat
-LTO, code that whole-program optimization removes stays in. Either reports growth that never ships.
+| Profile                    | Rebuild | `oxlint` change | `oxfmt` change |
+| -------------------------- | ------: | --------------: | -------------: |
+| Release: fat LTO, 1 CGU    |   173 s |   +33,088 bytes |      +16 bytes |
+| Fat LTO, 16 codegen units  |   144 s |  +231,936 bytes |      +16 bytes |
+| Thin LTO, 16 codegen units |    67 s |   +68,912 bytes |  +16,272 bytes |
+| No LTO, 16 codegen units   |    48 s |   +50,816 bytes |  +17,200 bytes |
 
-To keep a release-profile build from slowing anything down:
-
-- Measure sizes in their own workflow. Seabed merges the uploads for a commit into one report and
-  waits only for the workflow that uploaded them, so a slow size build doesn't hold back the
-  instruction counts.
-- Build every measured binary in one `cargo build`, so their link-time optimizations run in
-  parallel.
-- Skip changes that can't affect the binary with a `paths` filter, and cache dependencies.
+Uploading from the release costs a download and a few seconds, and measures exactly what users get.

@@ -14,7 +14,7 @@ Write the counts to a JSON file. Use the same benchmark names on every commit.
 Seabed keeps each metric separately and compares a metric only with the same metric. Set `metric`
 to `cycles` for counts from `seabed-valgrind`, either as the input or as a `"metric"` field in the
 file. A job can upload instructions and cycles for the same commit, and the report shows both.
-For file sizes in bytes, use the [size action](../size), which uploads them as `size`.
+For the sizes of files in bytes, use the [size action](../size), which uploads them as `size`.
 
 ```yaml
 jobs:
