@@ -35,7 +35,16 @@ describe("safeNext", () => {
   });
 
   it("refuses other origins", () => {
-    for (const next of [null, "", "https://evil.example", "//evil.example", "/\\evil.example"]) {
+    for (const next of [
+      null,
+      "",
+      "https://evil.example",
+      "//evil.example",
+      "/\\evil.example",
+      "/\t/evil.example",
+      "/\n/evil.example",
+      "/\r\n/evil.example",
+    ]) {
       expect(safeNext(next), String(next)).toBe("/");
     }
   });

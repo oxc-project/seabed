@@ -1,7 +1,14 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { jwtVerify } from "jose";
 import { describe, expect, it } from "vite-plus/test";
-import { COMMENT_CLAIM_MS, GitHubApp, decideCommentAction, normalizePrivateKey, tokenPermissions } from "./github";
+import {
+  COMMENT_CLAIM_MS,
+  GitHubApp,
+  decideCommentAction,
+  isRateLimited,
+  normalizePrivateKey,
+  tokenPermissions,
+} from "./github";
 
 /** GitHub issues PKCS#1 keys like this one. */
 const { privateKey: pkcs1Pem } = generateKeyPairSync("rsa", {
@@ -187,5 +194,21 @@ describe("GitHubApp", () => {
       method: "POST",
       url: `https://api.github.com/repos/oxc-project/oxc/statuses/${"a".repeat(40)}`,
     });
+  });
+});
+
+describe("isRateLimited", () => {
+  const response = (status: number, headers: Record<string, string> = {}) => new Response(null, { status, headers });
+
+  it("recognises an exhausted rate limit", () => {
+    expect(isRateLimited(response(403, { "x-ratelimit-remaining": "0" }))).toBe(true);
+    expect(isRateLimited(response(429, { "retry-after": "60" }))).toBe(true);
+    expect(isRateLimited(response(403, { "retry-after": "60" }))).toBe(true);
+  });
+
+  it("treats other refusals as permanent", () => {
+    expect(isRateLimited(response(403))).toBe(false);
+    expect(isRateLimited(response(403, { "x-ratelimit-remaining": "4999" }))).toBe(false);
+    expect(isRateLimited(response(404, { "x-ratelimit-remaining": "0" }))).toBe(false);
   });
 });

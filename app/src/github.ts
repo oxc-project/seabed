@@ -13,9 +13,17 @@ export class GitHubError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** GitHub refused because of a rate limit, which passes, rather than for lack of access. */
+    readonly rateLimited = false,
   ) {
     super(message);
   }
+}
+
+/** A 403 or 429 that GitHub sent because a rate limit ran out, which a retry can outlast. */
+export function isRateLimited(response: Response): boolean {
+  if (response.status !== 403 && response.status !== 429) return false;
+  return response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after");
 }
 
 /**
@@ -315,6 +323,7 @@ export class GitHubApp {
       throw new GitHubError(
         `GitHub ${method} ${path} failed with ${response.status}: ${text.slice(0, 500)}`,
         response.status,
+        isRateLimited(response),
       );
     }
     return (response.status === 204 ? undefined : await response.json()) as T;

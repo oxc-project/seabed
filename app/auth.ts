@@ -17,7 +17,7 @@ export default defineAuth(({ defaults, env }) => ({
   emailAndPassword: { enabled: false },
   socialProviders: {
     github: {
-      // The oxc-guard GitHub App's OAuth credentials.
+      // The oxc-seabed GitHub App's OAuth credentials.
       clientId: String(env.AUTH_GITHUB_CLIENT_ID ?? ""),
       clientSecret: String(env.AUTH_GITHUB_CLIENT_SECRET ?? ""),
       // Without them, nobody can sign in, but uploads keep working.

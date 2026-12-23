@@ -1,6 +1,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vite-plus/test";
-import { collectForkRun, parseArtifact, type ForkSource } from "./fork";
+import { collectForkRun, MAX_FORK_PAYLOADS, parseArtifact, type ForkSource } from "./fork";
+import { MAX_BENCHMARKS_PER_UPLOAD } from "./constants";
 import type { Artifact, PullRequest, WorkflowRun } from "./github";
 
 const REPO = "oxc-project/oxc";
@@ -187,6 +188,55 @@ describe("collectForkRun", () => {
       if (check.kind === "reject") expect(check.reason).toMatch(reason);
     });
   }
+});
+
+describe("collectForkRun limits", () => {
+  it("rejects an announcement for another attempt of the run", async () => {
+    const check = await collectForkRun(source(fixture()), REPO, "7", 1);
+    expect(check.kind).toBe("reject");
+    if (check.kind === "reject") expect(check.reason).toMatch(/attempt 2, not 1/);
+  });
+
+  it("checks the attempt before waiting for the run", async () => {
+    const f = fixture();
+    f.run.status = "in_progress";
+    expect((await collectForkRun(source(f), REPO, "7", 1)).kind).toBe("reject");
+  });
+
+  it("merges files for the same architecture and metric, later files winning", async () => {
+    const f = fixture();
+    f.archives[2] = zip({
+      "instructions-amd64.json": payload({ benchmarks: { "parser[checker.ts]": 1100, "lexer[checker.ts]": 50 } }),
+    });
+    const check = await collectForkRun(source(f), REPO, "7");
+    expect(check.kind).toBe("accept");
+    if (check.kind !== "accept") return;
+    expect(check.uploads).toHaveLength(1);
+    expect(check.uploads[0].body.benchmarks).toEqual({ "parser[checker.ts]": 1100, "lexer[checker.ts]": 50 });
+  });
+
+  it("rejects runs with too many result files", async () => {
+    const f = fixture();
+    const files: Record<string, string> = {};
+    for (let i = 0; i <= MAX_FORK_PAYLOADS; i++) files[`instructions-${i}.json`] = payload();
+    f.archives[1] = zip(files);
+    const check = await collectForkRun(source(f), REPO, "7");
+    expect(check.kind).toBe("reject");
+    if (check.kind === "reject") expect(check.reason).toMatch(/more than 100 result files/);
+  });
+
+  it("rejects runs whose merged results exceed an upload's benchmark limit", async () => {
+    const f = fixture();
+    const half = (offset: number) =>
+      Object.fromEntries(
+        Array.from({ length: MAX_BENCHMARKS_PER_UPLOAD / 2 + 1 }, (_, i) => [`bench-${offset + i}`, 1]),
+      );
+    f.archives[1] = zip({ "a.json": payload({ benchmarks: half(0) }) });
+    f.archives[2] = zip({ "b.json": payload({ benchmarks: half(MAX_BENCHMARKS_PER_UPLOAD) }) });
+    const check = await collectForkRun(source(f), REPO, "7");
+    expect(check.kind).toBe("reject");
+    if (check.kind === "reject") expect(check.reason).toMatch(/amd64\/instructions benchmarks/);
+  });
 });
 
 describe("parseArtifact", () => {

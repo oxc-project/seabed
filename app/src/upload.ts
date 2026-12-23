@@ -6,8 +6,18 @@ export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, "Expected a full 40-
 /** Counts can be zero, such as the allocations of a routine that allocates nothing. */
 const countSchema = z.number().int().nonnegative().refine(Number.isSafeInteger, "Counts must be safe integers");
 
+/**
+ * A benchmark's name. Names appear in pull request comments, so control and invisible formatting
+ * characters, such as newlines or bidirectional overrides, are refused.
+ */
+export const benchmarkNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_BENCHMARK_NAME_LENGTH)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Benchmark names can't contain control or formatting characters");
+
 export const benchmarksSchema = z
-  .record(z.string().min(1).max(MAX_BENCHMARK_NAME_LENGTH), countSchema)
+  .record(benchmarkNameSchema, countSchema)
   .refine((benchmarks) => Object.keys(benchmarks).length > 0, "Upload at least one benchmark")
   .refine(
     (benchmarks) => Object.keys(benchmarks).length <= MAX_BENCHMARKS_PER_UPLOAD,

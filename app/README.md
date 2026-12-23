@@ -1,6 +1,7 @@
 # Seabed app
 
-The Seabed web app stores instruction counts uploaded by the [upload action](../actions/upload),
+The Seabed web app stores benchmark metrics (instructions, cycles, file sizes, peak memory and
+allocations) uploaded by the [upload action](../actions/upload),
 compares each pull request with its base, and reports the result on the pull request. It's a
 [Void](https://void.cloud) app on Cloudflare Workers with a D1 database, deployed to
 <https://oxc-seabed.void.app>.
@@ -138,7 +139,11 @@ neither enters the geometric mean.
 
 `POST /api/v1/fork-runs`, unauthenticated, announces a fork's workflow run, which Seabed reads from
 GitHub once it finishes. It answers 202 when it schedules the run, 200 when the run was already
-announced, 403 for owners outside `SEABED_ALLOWED_OWNERS`, and 429 when too many are waiting:
+announced, 400 for a malformed body, 403 for owners outside `SEABED_ALLOWED_OWNERS`, 429 when too
+many are waiting or a repository announced too many runs in the past hour, and 503 when Seabed has
+no GitHub App to read runs with. Settled announcements are pruned after a week. A run's artifacts
+may hold at most 100 result files; files for the same architecture and metric are merged, later
+files winning, and the merged set is capped like an upload:
 
 ```json
 { "repository": "oxc-project/oxc", "run_id": "123", "run_attempt": 1 }

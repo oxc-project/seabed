@@ -340,9 +340,16 @@ function baselineCommits(rows: readonly Row[]): { sha: string; depth: number | n
     .sort((a, b) => (a.depth ?? Infinity) - (b.depth ?? Infinity));
 }
 
-function code(name: string): string {
+/**
+ * A name as inline code in a table cell. The fence is one backtick longer than the longest run of
+ * backticks in the name, so nothing in the name can close it, and pipes are escaped for the table.
+ */
+export function code(name: string): string {
   const escaped = name.replaceAll("|", "\\|");
-  return name.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
+  const longest = Math.max(0, ...(name.match(/`+/g) ?? []).map((run) => run.length));
+  if (longest === 0) return `\`${escaped}\``;
+  const fence = "`".repeat(longest + 1);
+  return `${fence} ${escaped} ${fence}`;
 }
 
 function distinctBenchmarks(reports: readonly ArchReport[], status: Row["status"]): number {

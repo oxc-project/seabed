@@ -400,16 +400,27 @@ export async function mainTrend(repository: string, arch: Arch, metric: Metric, 
 export type ForkRunState = (typeof forkRuns.$inferSelect)["state"];
 
 /**
- * Records a fork's announced workflow run attempt. Returns false when it was already announced,
- * or when the repository has `maxPending` announcements since `since` still waiting.
+ * Records a fork's announced workflow run attempt. Returns "duplicate" when it was already
+ * announced, and "busy" when the repository has `maxPending` announcements since `since` still
+ * waiting, or made `maxPerHour` announcements since `hourStart`. Deletes the repository's settled
+ * announcements from before `pruneBefore`.
  */
 export async function registerForkRun(
   repository: string,
   runId: string,
   runAttempt: number,
   now: number,
-  options: { maxPending: number; since: number },
+  options: { maxPending: number; since: number; maxPerHour: number; hourStart: number; pruneBefore: number },
 ): Promise<"registered" | "duplicate" | "busy"> {
+  await db
+    .delete(forkRuns)
+    .where(
+      and(
+        eq(forkRuns.repository, repository),
+        ne(forkRuns.state, "pending"),
+        lt(forkRuns.updatedAt, options.pruneBefore),
+      ),
+    );
   const [{ pending }] = await db
     .select({ pending: count() })
     .from(forkRuns)
@@ -417,6 +428,11 @@ export async function registerForkRun(
       and(eq(forkRuns.repository, repository), eq(forkRuns.state, "pending"), gte(forkRuns.updatedAt, options.since)),
     );
   if (pending >= options.maxPending) return "busy";
+  const [{ recent }] = await db
+    .select({ recent: count() })
+    .from(forkRuns)
+    .where(and(eq(forkRuns.repository, repository), gte(forkRuns.createdAt, options.hourStart)));
+  if (recent >= options.maxPerHour) return "busy";
   const inserted = await db
     .insert(forkRuns)
     .values({ repository, runId, runAttempt, state: "pending", createdAt: now, updatedAt: now })

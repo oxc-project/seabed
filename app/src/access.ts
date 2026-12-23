@@ -26,7 +26,13 @@ export function isPublicPath(path: string): boolean {
 /** Where to go after signing in: a path on this site, never another origin. */
 export function safeNext(next: string | null | undefined): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
-  return next;
+  // URL parsers drop tabs and newlines, so "/\t/evil.example" would become "//evil.example".
+  if ([...next].some((char) => char < " " || char === "\u007f")) return "/";
+  // Whatever else browsers normalize, the result must stay on this site.
+  const base = "https://seabed.invalid";
+  const resolved = new URL(next, base);
+  if (resolved.origin !== base) return "/";
+  return resolved.pathname + resolved.search + resolved.hash;
 }
 
 /** The organizations whose members may sign in, from a comma-separated list. */

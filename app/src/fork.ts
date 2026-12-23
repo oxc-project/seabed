@@ -12,6 +12,7 @@
  */
 import { z } from "zod";
 import type { Artifact, GitHubApp, PullRequest, WorkflowRun } from "./github";
+import { MAX_BENCHMARKS_PER_UPLOAD } from "./constants";
 import type { UploadIdentity } from "./oidc";
 import { shaSchema, uploadBodySchema, type UploadBody } from "./upload";
 import { ZipError, readZip } from "./zip";
@@ -21,6 +22,8 @@ export const FORK_ARTIFACT_PREFIX = "seabed-fork-";
 export const MAX_FORK_ARTIFACTS = 50;
 export const MAX_ARTIFACT_BYTES = 1024 * 1024;
 export const MAX_UNZIPPED_BYTES = 8 * 1024 * 1024;
+/** Result files a run's artifacts may hold in all: one per job, architecture and metric is plenty. */
+export const MAX_FORK_PAYLOADS = 100;
 
 export const forkAnnouncementSchema = z.object({
   repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
@@ -66,17 +69,28 @@ const reject = (reason: string): ForkCheck => ({ kind: "reject", reason });
  * - the commit they name is a merge whose second parent is the run's head commit, as GitHub's
  *   `refs/pull/<n>/merge` commit is.
  */
-export async function collectForkRun(github: ForkSource, repository: string, runId: string): Promise<ForkCheck> {
+export async function collectForkRun(
+  github: ForkSource,
+  repository: string,
+  runId: string,
+  runAttempt?: number,
+): Promise<ForkCheck> {
   const run = await github.workflowRun(repository, runId);
   const fullName = run.repository.full_name;
   if (fullName.toLowerCase() !== repository.toLowerCase()) return reject(`Run ${runId} belongs to ${fullName}`);
-  if (run.status !== "completed") return { kind: "wait" };
+  // Everything that can be checked before the run finishes is, so an announcement of some other
+  // run that's in progress doesn't hold a waiting slot until it ends.
   if (run.event !== "pull_request") return reject(`Run ${runId} ran for ${run.event}, not pull_request`);
   const headRepository = run.head_repository?.full_name;
   if (headRepository === undefined) return reject(`Run ${runId} has no head repository`);
   if (headRepository.toLowerCase() === fullName.toLowerCase()) {
     return reject(`Run ${runId} isn't from a fork; it uploads with an OIDC token`);
   }
+  // A re-run announces its own attempt, so an older attempt is superseded and a later one is forged.
+  if (runAttempt !== undefined && run.run_attempt !== runAttempt) {
+    return reject(`Run ${runId} is on attempt ${run.run_attempt}, not ${runAttempt}`);
+  }
+  if (run.status !== "completed") return { kind: "wait" };
 
   const artifacts = forkArtifacts(await github.runArtifacts(repository, runId), run);
   if (artifacts.length === 0) return reject(`Run ${runId} has no ${FORK_ARTIFACT_PREFIX}* artifacts`);
@@ -93,6 +107,9 @@ export async function collectForkRun(github: ForkSource, repository: string, run
     payloads.push(...parsed);
   }
   if (payloads.length === 0) return reject(`Run ${runId}'s artifacts hold no results`);
+  if (payloads.length > MAX_FORK_PAYLOADS) {
+    return reject(`Run ${runId}'s artifacts hold more than ${MAX_FORK_PAYLOADS} result files`);
+  }
 
   // Every job in a run checks out the same merge commit, so the files agree on it.
   const shas = new Set(payloads.map((payload) => payload.sha));
@@ -120,9 +137,22 @@ export async function collectForkRun(github: ForkSource, repository: string, run
     runAttempt: run.run_attempt,
     prNumber,
   };
+  // One upload per architecture and metric, whatever number of jobs measured them, so a run is
+  // bounded like a trusted upload. Later files win, as later attempts' artifacts come last.
+  const merged = new Map<string, UploadBody>();
+  for (const { sha: _sha, pr_number: _number, head_sha: _head, ...body } of payloads) {
+    const key = `${body.arch}/${body.metric}`;
+    const previous = merged.get(key);
+    merged.set(key, { ...body, benchmarks: { ...previous?.benchmarks, ...body.benchmarks } });
+  }
+  for (const [key, body] of merged) {
+    if (Object.keys(body.benchmarks).length > MAX_BENCHMARKS_PER_UPLOAD) {
+      return reject(`Run ${runId} measured more than ${MAX_BENCHMARKS_PER_UPLOAD} ${key} benchmarks`);
+    }
+  }
   return {
     kind: "accept",
-    uploads: payloads.map(({ sha: _sha, pr_number: _number, head_sha: _head, ...body }) => ({
+    uploads: [...merged.values()].map((body) => ({
       identity,
       // The head comes from GitHub, not the artifact, since the commit status goes there.
       body: { ...body, head_sha: run.head_sha },
