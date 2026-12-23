@@ -28,11 +28,22 @@ stage="$temp/stage"
 bundle="$temp/bundle"
 mkdir -p -- "$stage" "$bundle" "$(dirname -- "$archive")"
 
-# Valgrind's regression tests expect an in-tree build, so build in a copy of the source.
-hash=$(cd -- "$src" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+# Valgrind's regression tests expect an in-tree build, so build in a copy of the source. The hash
+# covers this script too, so a change to how it configures or builds rebuilds.
+hash=$(
+    cd -- "$src" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+    sha256sum < "$source_dir/package.sh"
+)
+hash=$(sha256sum <<< "$hash" | cut -d' ' -f1)
 if [[ -f $build/.seabed-source-hash && $(cat -- "$build/.seabed-source-hash") == "$hash" ]]; then
     echo "Reusing the build in $build"
 else
+    # Only replace a directory this script built, or an empty one, never one with other files.
+    if [[ -e $build && ! -f $build/.seabed-source-hash ]] &&
+        { [[ ! -d $build ]] || [[ -n $(ls -A -- "$build") ]]; }; then
+        echo "$build isn't empty and isn't a build from package.sh, so it won't be replaced." >&2
+        exit 1
+    fi
     rm -rf -- "$build"
     mkdir -p -- "$build"
     cp -R -- "$src/." "$build/"

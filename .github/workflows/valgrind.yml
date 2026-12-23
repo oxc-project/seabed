@@ -24,6 +24,7 @@ permissions:
 
 concurrency:
   group: valgrind-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:
@@ -53,11 +54,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends autoconf automake libc6-dbg
-      # package.sh reuses a build of the same source, which skips the 5 to 10 minute compile.
+      # package.sh reuses a build of the same source and package.sh, which skips the 5 to 10 minute compile.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.VALGRIND_BUILD }}
-          key: valgrind-build-${{ matrix.arch }}-${{ hashFiles('tools/valgrind/src/**') }}
+          key: valgrind-build-${{ matrix.arch }}-${{ hashFiles('tools/valgrind/src/**', 'tools/valgrind/package.sh') }}
       - name: Package and test
         shell: bash
         env:
@@ -140,7 +141,7 @@ jobs:
             fi
           else
             gh release create "$VALGRIND_TAG" --draft --verify-tag --title "valgrind ${VALGRIND_TAG#valgrind-}" \
-              --notes "Seabed's callgrind, built from tools/valgrind/src, for Linux amd64 and arm64. Valgrind is GPL-3.0-or-later; see LICENSE-Valgrind in each archive."
+              --notes "Seabed's callgrind and DHAT, built from tools/valgrind/src, for Linux amd64 and arm64. Valgrind is GPL-3.0-or-later; see LICENSE-Valgrind in each archive. Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$VALGRIND_TAG/tools/valgrind"
           fi
           gh release upload "$VALGRIND_TAG" --clobber "${assets[@]}"
           gh release edit "$VALGRIND_TAG" --draft=false

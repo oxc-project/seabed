@@ -36,20 +36,39 @@ if [[ $status != 0 || ! -f $temp/callgrind.out || ! $sections =~ ^[0-9]+$ ]]; th
     exit $((status == 0 ? 1 : status))
 fi
 
-# Prints the named event's total from the callgrind output.
-total() {
-    awk -v event="$1" '
-        $1 == "events:" { for (i = 2; i <= NF; i++) index_of[$i] = i - 1 }
-        $1 == "totals:" { value = (event in index_of) ? $(index_of[event] + 1) : "" }
-        END { print (value == "" ? 0 : value) }
-    ' "$temp/callgrind.out"
-}
-
-ir=$(total Ir)
-reads=$(total Dr)
-writes=$(total Dw)
-l1_misses=$(($(total I1mr) + $(total D1mr) + $(total D1mw)))
-ll_misses=$(($(total ILmr) + $(total DLmr) + $(total DLmw)))
+# Reads the totals of the events the estimate needs from the callgrind output, and fails when the
+# output lacks any of them, rather than estimating from a partial count. Callgrind leaves trailing
+# zeros off the totals line, so a listed event without a total is 0.
+if ! totals=$(awk -v wanted="Ir Dr Dw I1mr D1mr D1mw ILmr DLmr DLmw" '
+    $1 == "events:" { for (i = 2; i <= NF; i++) column[$i] = i }
+    $1 == "totals:" { found = 1; for (event in column) total[event] = $(column[event]) }
+    END {
+        if (!found) {
+            print "seabed-valgrind: the callgrind output has no totals" > "/dev/stderr"
+            exit 1
+        }
+        n = split(wanted, events, " ")
+        for (i = 1; i <= n; i++) {
+            if (!(events[i] in total)) {
+                print "seabed-valgrind: the callgrind output has no " events[i] " event" > "/dev/stderr"
+                exit 1
+            }
+            value = total[events[i]] == "" ? 0 : total[events[i]]
+            if (value !~ /^[0-9]+$/) {
+                print "seabed-valgrind: the callgrind output has no total for " events[i] > "/dev/stderr"
+                exit 1
+            }
+            line = line (i > 1 ? " " : "") value
+        }
+        print line
+    }
+' "$temp/callgrind.out"); then
+    cat -- "$temp/valgrind.log" >&2 2> /dev/null || true
+    exit 1
+fi
+read -r ir reads writes i1mr d1mr d1mw ilmr dlmr dlmw <<< "$totals"
+l1_misses=$((i1mr + d1mr + d1mw))
+ll_misses=$((ilmr + dlmr + dlmw))
 # The model iai and CodSpeed use: an L1 hit costs 1 cycle, an LL hit 5 and a miss to memory 35.
 l1_hits=$((ir + reads + writes - l1_misses))
 ll_hits=$((l1_misses - ll_misses))
