@@ -86,7 +86,7 @@ printf 'random fixture=%s on every run\n' "$first"
 # Threads that wait for each other through mutexes, condition variables, timed waits and joins,
 # and spin with sched_yield while idle, still repeat exactly.
 pool=()
-for run in 1 2 3 4 5; do
+for _ in 1 2 3 4 5; do
     measure pool 4 200
     pool+=("$cycles/$instructions")
 done

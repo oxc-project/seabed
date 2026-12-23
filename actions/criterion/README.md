@@ -39,13 +39,15 @@ How it counts:
 - Without that feature, the count covers the whole process: criterion's startup, loading inputs, the
   setup, and the iteration. It's the same on every run of the same code, but changes to setup code
   show up in every benchmark that shares it. The action warns when it counts a whole process.
-- A count covers only the thread that runs the routine. A routine that hands its work to other
-  threads, such as a rayon pool, would count little more than the handoff, so leave it out with
-  `exclude`.
+- inscount counts only the thread that runs the routine. A routine that hands its work to other
+  threads, such as a rayon pool, would count little more than the handoff, so leave it out of
+  inscount's counts with `exclude`, or measure it with the valgrind and memory tools, which count
+  every thread.
 - inscount keeps random seeds and addresses fixed, so code that seeds hash tables randomly or hashes
   pointers counts the same on every run.
 - Benchmark names are criterion's ids, such as `parser/react.development.js`.
-- The benchmarks run from the step's working directory, which is the checkout by default.
+- The benchmarks run from `$GITHUB_WORKSPACE`, the checkout by default. A `uses:` step takes no
+  `working-directory`, so list the executables by absolute path or relative to it.
 - The action uses `seabed-inscount` from the path when it's there. Otherwise it installs v0.3.0 and
   checks the archive's SHA-256.
 - Pull requests from forks are counted too. Their job gets no OIDC token, so the step saves every
@@ -62,7 +64,8 @@ How it counts:
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
 | `exclude`    |                               | Skip benchmarks whose names match this extended regular expression.  |
 
-The `url` output links to the full report.
+The `url` output links to the full report. On a pull request from a fork it's empty, since the
+counts reach Seabed after the job.
 
 To reproduce one count on Linux, run the executable's `--list` once, then:
 
@@ -90,9 +93,10 @@ each tool in turn. It uploads only after every tool has counted, so a tool that 
 nothing. `exclude` and `repeat` apply to every tool. A tool Seabed adds later becomes one more word
 in `tools`.
 
-Everything above applies: the same `callgrind` feature marks each routine, and each benchmark runs in
-its own process. Callgrind's count includes code in shared libraries such as libc, which inscount
-leaves out.
+The same `callgrind` feature marks each routine, and each benchmark runs in its own process. Unlike
+inscount, callgrind counts every thread, and includes code in shared libraries such as libc. The
+action uses `seabed-valgrind` from the path when it's there. Otherwise it installs the
+valgrind-v0.2.0 archive and checks its SHA-256.
 
 ## Peak memory and allocations
 

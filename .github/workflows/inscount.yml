@@ -22,6 +22,7 @@ permissions:
 
 concurrency:
   group: inscount-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:
@@ -110,7 +111,7 @@ jobs:
             fi
           else
             gh release create "$INSCOUNT_TAG" --draft --verify-tag --title "inscount ${INSCOUNT_TAG#inscount-}" \
-              --notes "Prebuilt Seabed instruction counter for Linux amd64 and arm64."
+              --notes "Prebuilt Seabed instruction counter for Linux amd64 and arm64. It includes DynamoRIO, under its license in LICENSE-DynamoRIO. Source: $GITHUB_SERVER_URL/$GH_REPO/tree/$INSCOUNT_TAG/tools/inscount"
           fi
           gh release upload "$INSCOUNT_TAG" --clobber "${assets[@]}"
           gh release edit "$INSCOUNT_TAG" --draft=false

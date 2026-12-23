@@ -5,6 +5,7 @@ results=${SEABED_RESULTS:?pass the results input}
 url=${SEABED_URL:-https://oxc-seabed.void.app}
 event=${GITHUB_EVENT_PATH:?run this step in GitHub Actions}
 
+# shellcheck source=actions/upload/oidc.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/oidc.sh"
 seabed_auth_mode
 

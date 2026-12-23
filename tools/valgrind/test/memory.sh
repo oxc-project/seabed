@@ -61,7 +61,7 @@ printf 'unmarked fixture: peak %s bytes in %s allocations\n' "$peak" "$allocatio
 
 # Threads that wait for each other allocate the same on every run.
 pool=()
-for run in 1 2 3; do
+for _ in 1 2 3; do
     measure pool 4 200
     pool+=("$peak/$allocations/$allocated")
 done

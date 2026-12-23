@@ -5,6 +5,11 @@ benchmarks=${SEABED_BENCHMARKS:?pass the benchmarks input}
 repeat=${SEABED_REPEAT:-1}
 exclude=${SEABED_EXCLUDE:-}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# upload.sh reads these too. Only the action's own values reach it, not ones the job set: each
+# upload names its metric, the architecture is the runner's, and a fork's step saves into a
+# directory of its own, which every upload from this step shares.
+unset SEABED_METRIC SEABED_ARCH SEABED_FORK_DIR
 
 # The tools to run, separated by spaces, commas or newlines. `tool` is the older single-tool input.
 if [[ -n ${SEABED_TOOLS:-} && -n ${SEABED_TOOL:-} ]]; then
@@ -22,21 +27,9 @@ if [[ -n $duplicate_tools ]]; then
     exit 1
 fi
 
-# Every tool Seabed supports. Each reports numbers per benchmark as `seabed.<key>=<n>` on stderr,
-# and Seabed stores the number for each of `keys` as the metric at the same position in `metrics`,
-# described by the unit at the same position in `units`. To add a tool, add it here and pin its
-# release in `install_tool`.
-describe() {
-    case "$1" in
-        inscount) bin=seabed-inscount release=inscount keys=(instructions) metrics=(instructions) units=(instructions) ;;
-        valgrind) bin=seabed-valgrind release=valgrind keys=(cycles) metrics=(cycles) units=("estimated cycles") ;;
-        memory)
-            bin=seabed-memory release=valgrind
-            keys=(peak_bytes allocations) metrics=(memory allocations) units=("bytes at peak" allocations)
-            ;;
-        *) return 1 ;;
-    esac
-}
+# `describe` and the pinned releases.
+# shellcheck source=actions/criterion/tools.sh
+source "$here/tools.sh"
 for tool in "${tools[@]}"; do
     if ! describe "$tool"; then
         echo "::error::Unknown tool '$tool'. Seabed's tools are inscount, valgrind and memory." >&2
@@ -46,7 +39,8 @@ done
 
 # upload.sh checks too, but checking first fails on missing permissions before counting. A fork's
 # tools all save into one directory, which the action uploads as one artifact.
-source "$(dirname -- "${BASH_SOURCE[0]}")/../upload/oidc.sh"
+# shellcheck source=actions/upload/oidc.sh
+source "$here/../upload/oidc.sh"
 seabed_auth_mode
 if [[ $seabed_mode == fork ]]; then
     seabed_fork_dir
@@ -68,40 +62,45 @@ if [[ -n $exclude ]]; then
 fi
 
 machine=$(uname -m)
-# Puts the tool on the path, from its pinned release unless it's there already. seabed-memory ships
-# in the valgrind archive from v0.2.0, so both tools pin the same release.
+# The directory each release archive is installed in, by archive name.
+declare -A installed=()
+# Sets `tool_path` to the tool's executable: the one on the path when it's there, or else the one
+# from its pinned release, which it installs. Each step downloads into a new directory and checks
+# the archive's SHA-256, so files left elsewhere in the runner's temporary directory are never
+# used, and the tool isn't added to the path, so it doesn't hide another tool's executable there.
 install_tool() {
     local tool=$1 version='' arch='' sha256=''
     describe "$tool"
-    command -v "$bin" > /dev/null && return
-    case "$tool/$machine" in
-        inscount/x86_64) version=v0.3.0 arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
-        inscount/aarch64) version=v0.3.0 arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
-        valgrind/x86_64 | memory/x86_64) version=v0.2.0 arch=amd64 sha256=a2b5d37995f09607b5233a91814968d7c851eaedf1ad47d167a329c0585c68c0 ;;
-        valgrind/aarch64 | memory/aarch64) version=v0.2.0 arch=arm64 sha256=54abbcb63ce9d3834690d982af550d3efcaa943904b5f20bfe8b75dcb484aefd ;;
-        *) ;;
-    esac
-    if [[ -z $version ]]; then
+    if tool_path=$(command -v "$bin"); then
+        return
+    fi
+    if ! pin_tool "$tool" "$machine"; then
         echo "::error::$bin has no release for $machine to install. Put it on the path first." >&2
         exit 1
     fi
-    local archive="seabed-$release-$version-linux-$arch.tar.gz" install_dir="$temp/seabed-$release"
+    local archive="seabed-$release-$version-linux-$arch.tar.gz" install_dir
     # Tools from the same archive share one download.
-    if [[ ! -x $install_dir/$bin ]]; then
-        mkdir -p -- "$install_dir"
+    install_dir=${installed[$archive]:-}
+    if [[ -z $install_dir ]]; then
+        install_dir=$(mktemp -d "$temp/seabed-$release-$version.XXXXXXXX")
         curl --fail --silent --show-error --location --retry 3 -o "$install_dir/$archive" \
-            "https://github.com/oxc-project/seabed/releases/download/$release-$version/$archive"
+            "$(release_url "$release" "$version" "$archive")"
         echo "$sha256  $install_dir/$archive" | sha256sum --check --quiet -
         tar -xzf "$install_dir/$archive" -C "$install_dir"
+        installed[$archive]=$install_dir
     fi
     if [[ ! -x $install_dir/$bin ]]; then
         echo "::error::$archive doesn't include $bin." >&2
         exit 1
     fi
-    PATH="$install_dir:$PATH"
+    tool_path=$install_dir/$bin
 }
-for tool in "${tools[@]}"; do
-    install_tool "$tool"
+# The executable for each of `tools`, at the same position.
+tool_paths=()
+for i in "${!tools[@]}"; do
+    install_tool "${tools[i]}"
+    tool_paths[i]=$tool_path
+    echo "${tools[i]}: $tool_path"
 done
 
 work=$(mktemp -d)
@@ -118,7 +117,7 @@ excluded=0
 # separated by tabs, and `sections` to the number of measured sections it marked.
 measure() {
     local exe=$1 name=$2
-    if ! "$bin" -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
+    if ! "$tool_path" -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
         cat -- "$out" "$err"
         echo "::endgroup::"
         echo "::error::$name failed under $bin." >&2
@@ -210,9 +209,10 @@ spell() {
     echo "$out"
 }
 
-# Every results file to upload, one per metric.
+# Every metric to upload. Each has its results in $temp/seabed-criterion-<metric>.json.
 results=()
-for tool in "${tools[@]}"; do
+for i in "${!tools[@]}"; do
+    tool=${tools[i]} tool_path=${tool_paths[i]}
     describe "$tool"
     # name<TAB>count for each of `keys`.
     table="$work/$tool.tsv"
@@ -247,14 +247,14 @@ for tool in "${tools[@]}"; do
         echo "::warning::$unmarked benchmarks counted their whole process under $bin, setup included. Build them with criterion2's callgrind feature to count only each routine." >&2
     fi
 
-    for i in "${!metrics[@]}"; do
-        jq -Rn --arg metric "${metrics[i]}" --argjson column "$((i + 1))" \
+    for m in "${!metrics[@]}"; do
+        jq -Rn --arg metric "${metrics[m]}" --argjson column "$((m + 1))" \
             '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[$column] | tonumber)}] | from_entries}' \
-            < "$table" > "$temp/seabed-criterion-${metrics[i]}.json"
-        results+=("$temp/seabed-criterion-${metrics[i]}.json")
+            < "$table" > "$temp/seabed-criterion-${metrics[m]}.json"
+        results+=("${metrics[m]}")
     done
 done
 
-for file in "${results[@]}"; do
-    SEABED_RESULTS="$file" bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"
+for metric in "${results[@]}"; do
+    SEABED_RESULTS="$temp/seabed-criterion-$metric.json" SEABED_METRIC=$metric bash "$here/../upload/upload.sh"
 done

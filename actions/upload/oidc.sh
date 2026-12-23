@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# The scripts that source this file read the variables it sets.
+# shellcheck disable=SC2034
 # Sourced by the Seabed actions' scripts.
 
 # Sets `seabed_mode`: `oidc` when the job can get an OIDC token, or `fork` on a pull request from a
@@ -34,6 +37,10 @@ seabed_fork_dir() {
 seabed_token() {
     token=$(curl --fail --silent --show-error --retry 3 \
         -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=seabed" | jq -r .value)
+        "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=seabed" | jq -r '.value // empty')
+    if [[ -z $token ]]; then
+        echo "::error::GitHub's OIDC token response has no token." >&2
+        exit 1
+    fi
     echo "::add-mask::$token"
 }

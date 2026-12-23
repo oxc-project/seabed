@@ -30,6 +30,8 @@ runs:
         SEABED_URL: ${{ inputs.url }}
         SEABED_ARCH: ${{ inputs.arch }}
         SEABED_METRIC: ${{ inputs.metric }}
+        # A fork's step saves into a directory of its own, not one the job set.
+        SEABED_FORK_DIR: ""
       run: bash "$GITHUB_ACTION_PATH/upload.sh"
     # Pull requests from forks get no OIDC token, so their counts go to Seabed as an artifact.
     - if: steps.upload.outputs.fork-dir != ''

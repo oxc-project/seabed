@@ -1,0 +1,14 @@
+{
+  "number": 42,
+  "pull_request": {
+    "number": 42,
+    "head": {
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": { "full_name": "contributor/seabed" }
+    },
+    "base": {
+      "sha": "2222222222222222222222222222222222222222",
+      "repo": { "full_name": "oxc-project/seabed" }
+    }
+  }
+}
