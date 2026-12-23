@@ -5,8 +5,9 @@ inputs:
   files:
     description: >-
       The files to measure, one per line: a glob pattern, whose files are each named by their path
-      relative to working-directory, or name=path to name one file. ** matches any number of
-      directories. A pattern that matches no files fails. Use the same names on every upload.
+      relative to working-directory, or name=path to name one file. Each line is a single pattern,
+      spaces included. ** matches any number of directories. A pattern that matches no files fails.
+      Use the same names on every upload.
     required: true
   working-directory:
     description: The directory that patterns and paths are relative to.

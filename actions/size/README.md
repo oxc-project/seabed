@@ -28,6 +28,7 @@ jobs:
 - Each line of `files` is `name=path`, or a glob pattern whose files are each named by their path
   relative to `working-directory`. `**` matches any number of directories. Use the same names on
   every upload.
+- A line is a single pattern, so a path may contain spaces. Put each pattern on its own line.
 - A pattern that matches no files fails the step, so a renamed file doesn't silently drop out.
 - The architecture comes from the runner. Set `arch` to store the sizes under the other one.
 - Pull requests from forks work as with the [upload action](../upload): the sizes go to Seabed as an

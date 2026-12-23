@@ -4,6 +4,9 @@ set -euo pipefail
 files=${SEABED_FILES:?pass the files input}
 directory=${SEABED_DIRECTORY:-.}
 temp=${RUNNER_TEMP:?run this step in GitHub Actions}
+# upload.sh reads these too. Only the action's own values reach it, not ones the job set: the
+# metric is always size, and a fork's step saves into a directory of its own.
+unset SEABED_METRIC SEABED_FORK_DIR
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 results="$temp/seabed-size.json"
@@ -45,8 +48,9 @@ measure() {
     printf '%s\t%s\n' "$name" "$bytes" >> "$sizes"
 }
 
-# Each line is `name=path`, or a glob pattern whose files are each named by their path. Blank lines
-# are skipped.
+# Each line is `name=path`, or one glob pattern whose files are each named by their path. Blank
+# lines are skipped.
+default_ifs=$IFS
 while IFS= read -r line; do
     line=$(trim "$line")
     [[ -n $line ]] || continue
@@ -60,9 +64,12 @@ while IFS= read -r line; do
         continue
     fi
     matched=0
-    # The pattern is unquoted so that it expands.
-    # shellcheck disable=SC2206
+    # The line is one pattern: it expands unquoted, but with IFS empty, so it isn't split on
+    # spaces and a path with spaces matches.
+    IFS=
+    # shellcheck disable=SC2206 # Unquoted so that the pattern expands; IFS is empty.
     paths=($line)
+    IFS=$default_ifs
     # The `+` form keeps an empty array from tripping `set -u` in older bash.
     for path in ${paths[@]+"${paths[@]}"}; do
         [[ -f $path ]] || continue
@@ -88,4 +95,4 @@ fi
 jq -Rn '{metric: "size", benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
     < "$sizes" > "$results"
 
-SEABED_RESULTS=$results bash "$here/../upload/upload.sh"
+SEABED_RESULTS=$results SEABED_METRIC=size bash "$here/../upload/upload.sh"
