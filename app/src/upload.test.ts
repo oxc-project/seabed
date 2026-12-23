@@ -16,10 +16,15 @@ describe("uploadBodySchema", () => {
     expect(uploadBodySchema.safeParse({ ...body, metric: "seconds" }).success).toBe(false);
   });
 
+  it("accepts a count of zero, as from a routine that allocates nothing", () => {
+    const body = { arch: "amd64", metric: "allocations", benchmarks: { parser: 0 } };
+    expect(uploadBodySchema.parse(body).benchmarks).toEqual({ parser: 0 });
+  });
+
   it.each([
     ["an unknown architecture", { arch: "riscv64", benchmarks: { a: 1 } }],
     ["no benchmarks", { arch: "amd64", benchmarks: {} }],
-    ["a zero count", { arch: "amd64", benchmarks: { a: 0 } }],
+    ["a negative count", { arch: "amd64", benchmarks: { a: -1 } }],
     ["a fractional count", { arch: "amd64", benchmarks: { a: 1.5 } }],
     ["an unsafe integer", { arch: "amd64", benchmarks: { a: 2 ** 53 } }],
     ["a count sent as a string", { arch: "amd64", benchmarks: { a: "1" } }],
