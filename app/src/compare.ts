@@ -1,4 +1,5 @@
 import type { Metric } from "./constants";
+import { relativeChange } from "./format";
 
 /**
  * Counts are deterministic for the same binary and input, so any change is real.
@@ -99,7 +100,7 @@ export function compare(
       rows.push({ benchmark, head: value, base: null, change: null, status: "new" });
       continue;
     }
-    const change = (value - base.value) / base.value;
+    const change = relativeChange(value, base.value);
     rows.push({ benchmark, head: value, base, change, status: classify(change, threshold) });
   }
   for (const [benchmark, base] of baselines) {
@@ -114,8 +115,9 @@ export function compare(
 function compareRows(a: Row, b: Row): number {
   const byStatus = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
   if (byStatus !== 0) return byStatus;
-  const byMagnitude = Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0);
-  if (byMagnitude !== 0) return byMagnitude;
+  const magnitudeA = Math.abs(a.change ?? 0);
+  const magnitudeB = Math.abs(b.change ?? 0);
+  if (magnitudeA !== magnitudeB) return magnitudeB > magnitudeA ? 1 : -1;
   return a.benchmark < b.benchmark ? -1 : a.benchmark > b.benchmark ? 1 : 0;
 }
 
@@ -134,7 +136,8 @@ function summarize(rows: readonly Row[], baselineFound: boolean): Summary {
   for (const row of rows) {
     if (row.status === "not-measured") summary.notMeasured++;
     else summary[row.status]++;
-    if (row.head !== null && row.base !== null) {
+    // A ratio needs both counts above zero; a change from or to zero still counts by its status.
+    if (row.head !== null && row.base !== null && row.head > 0 && row.base.value > 0) {
       logSum += Math.log(row.head / row.base.value);
       compared++;
     }

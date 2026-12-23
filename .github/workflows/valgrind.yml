@@ -66,20 +66,23 @@ jobs:
           archive="$RUNNER_TEMP/seabed-valgrind-${VALGRIND_TAG#valgrind-}-linux-$VALGRIND_ARCH.tar.gz"
           bash tools/valgrind/package.sh "$archive" "$VALGRIND_BUILD"
           bash tools/valgrind/test/smoke.sh "$archive"
+          bash tools/valgrind/test/memory.sh "$archive"
           du -h "$archive"
-      # Valgrind's own tests for callgrind, the --help output that lists Seabed's options, and
-      # Seabed's deterministic scheduling.
+      # Valgrind's own tests for callgrind and DHAT, the --help output that lists Seabed's options,
+      # Seabed's deterministic scheduling, and DHAT's measured sections.
       - name: Valgrind regression tests
         shell: bash
         working-directory: ${{ env.VALGRIND_BUILD }}
         run: |
           make -j"$(nproc)" -C tests check > /dev/null
           make -j"$(nproc)" -C callgrind/tests check > /dev/null
+          make -j"$(nproc)" -C dhat/tests check > /dev/null
           make -j"$(nproc)" -C none/tests check > /dev/null
           # callgrind/tests/bug497723 profiles one of memcheck's test programs.
           make -C memcheck/tests bug445235_ada_demangle > /dev/null
-          # none/tests/seabed-* run futex and thread tests under --seabed-deterministic=yes.
-          perl tests/vg_regtest callgrind none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest \
+          # none/tests/seabed-* run futex and thread tests under --seabed-deterministic=yes, and
+          # dhat/tests/seabed-* check --seabed-sections and --seabed-accesses.
+          perl tests/vg_regtest callgrind dhat none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest \
             none/tests/seabed-*.vgtest
       # Uploads the smoke test's fixture cycles. Set the SEABED_URL repository variable to enable it.
       - name: Upload to Seabed

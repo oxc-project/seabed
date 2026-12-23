@@ -22,18 +22,24 @@ if [[ -n $duplicate_tools ]]; then
     exit 1
 fi
 
-# Every tool Seabed supports. Each reports one number per benchmark as `seabed.<key>=<n>` on stderr,
-# which Seabed stores as <metric>. To add a tool, add it here and pin its release in `install_tool`.
+# Every tool Seabed supports. Each reports numbers per benchmark as `seabed.<key>=<n>` on stderr,
+# and Seabed stores the number for each of `keys` as the metric at the same position in `metrics`,
+# described by the unit at the same position in `units`. To add a tool, add it here and pin its
+# release in `install_tool`.
 describe() {
     case "$1" in
-        inscount) bin=seabed-inscount key=instructions metric=instructions unit=instructions ;;
-        valgrind) bin=seabed-valgrind key=cycles metric=cycles unit="estimated cycles" ;;
+        inscount) bin=seabed-inscount release=inscount keys=(instructions) metrics=(instructions) units=(instructions) ;;
+        valgrind) bin=seabed-valgrind release=valgrind keys=(cycles) metrics=(cycles) units=("estimated cycles") ;;
+        memory)
+            bin=seabed-memory release=valgrind
+            keys=(peak_bytes allocations) metrics=(memory allocations) units=("bytes at peak" allocations)
+            ;;
         *) return 1 ;;
     esac
 }
 for tool in "${tools[@]}"; do
     if ! describe "$tool"; then
-        echo "::error::Unknown tool '$tool'. Seabed's tools are inscount and valgrind." >&2
+        echo "::error::Unknown tool '$tool'. Seabed's tools are inscount, valgrind and memory." >&2
         exit 1
     fi
 done
@@ -62,7 +68,9 @@ if [[ -n $exclude ]]; then
 fi
 
 machine=$(uname -m)
-# Puts the tool on the path, from its pinned release unless it's there already.
+# Puts the tool on the path, from its pinned release unless it's there already. seabed-memory ships
+# in the valgrind archive, so its release is pinned separately from seabed-valgrind's: the valgrind
+# releases before v0.2.0 don't include it.
 install_tool() {
     local tool=$1 version='' arch='' sha256=''
     describe "$tool"
@@ -78,12 +86,19 @@ install_tool() {
         echo "::error::$bin has no release for $machine to install. Put it on the path first." >&2
         exit 1
     fi
-    local archive="$bin-$version-linux-$arch.tar.gz" install_dir="$temp/$bin"
-    mkdir -p -- "$install_dir"
-    curl --fail --silent --show-error --location --retry 3 -o "$install_dir/$archive" \
-        "https://github.com/oxc-project/seabed/releases/download/$tool-$version/$archive"
-    echo "$sha256  $install_dir/$archive" | sha256sum --check --quiet -
-    tar -xzf "$install_dir/$archive" -C "$install_dir"
+    local archive="seabed-$release-$version-linux-$arch.tar.gz" install_dir="$temp/seabed-$release"
+    # Tools from the same archive share one download.
+    if [[ ! -x $install_dir/$bin ]]; then
+        mkdir -p -- "$install_dir"
+        curl --fail --silent --show-error --location --retry 3 -o "$install_dir/$archive" \
+            "https://github.com/oxc-project/seabed/releases/download/$release-$version/$archive"
+        echo "$sha256  $install_dir/$archive" | sha256sum --check --quiet -
+        tar -xzf "$install_dir/$archive" -C "$install_dir"
+    fi
+    if [[ ! -x $install_dir/$bin ]]; then
+        echo "::error::$archive doesn't include $bin." >&2
+        exit 1
+    fi
     PATH="$install_dir:$PATH"
 }
 for tool in "${tools[@]}"; do
@@ -100,8 +115,8 @@ trap 'rm -rf -- "$work"' EXIT
 # Benchmarks that match `exclude`.
 excluded=0
 
-# Sets `count` to what one run of the named benchmark measures, and `sections` to the number of
-# measured sections it marked.
+# Sets `counts` to what one run of the named benchmark measures, one number for each of `keys`
+# separated by tabs, and `sections` to the number of measured sections it marked.
 measure() {
     local exe=$1 name=$2
     if ! "$bin" -- "$exe" --test --exact "$name" < /dev/null > "$out" 2> "$err"; then
@@ -117,13 +132,18 @@ measure() {
         echo "::error::$exe --test --exact '$name' didn't run that benchmark." >&2
         exit 1
     fi
-    count=$(sed -n "s/^seabed\\.$key=\\([0-9][0-9]*\\)\$/\\1/p" "$err")
+    local key count
+    counts=
+    for key in "${keys[@]}"; do
+        count=$(sed -n "s/^seabed\\.$key=\\([0-9][0-9]*\\)\$/\\1/p" "$err")
+        if [[ ! $count =~ ^[0-9]+$ ]]; then
+            echo "::endgroup::"
+            echo "::error::$bin didn't report $key for $name." >&2
+            exit 1
+        fi
+        counts+=${counts:+$'\t'}$count
+    done
     sections=$(sed -n 's/^seabed\.sections=\([0-9][0-9]*\)$/\1/p' "$err")
-    if [[ ! $count =~ ^[0-9]+$ ]]; then
-        echo "::endgroup::"
-        echo "::error::$bin didn't report a count for $name." >&2
-        exit 1
-    fi
 }
 
 while IFS= read -r exe; do
@@ -181,10 +201,23 @@ fi
 
 # Counts every benchmark with each tool. Uploads wait until every tool has counted, so a tool
 # that fails leaves nothing half uploaded.
+# Prints tab-separated counts, one for each of `keys`, with their units, as "9 bytes at peak, 2 allocations".
+spell() {
+    local values i out=
+    read -r -a values <<< "$1"
+    for i in "${!keys[@]}"; do
+        out+="${out:+, }${values[i]} ${units[i]}"
+    done
+    echo "$out"
+}
+
+# Every results file to upload, one per metric.
+results=()
 for tool in "${tools[@]}"; do
     describe "$tool"
-    counts="$work/$tool.tsv"
-    : > "$counts"
+    # name<TAB>count for each of `keys`.
+    table="$work/$tool.tsv"
+    : > "$table"
     # Benchmarks that don't mark their routine, so their counts cover the whole process.
     unmarked=0
     while IFS=$'\t' read -r exe name; do
@@ -193,32 +226,36 @@ for tool in "${tools[@]}"; do
         for ((run = 1; run <= repeat; run++)); do
             measure "$exe" "$name"
             if [[ -z $first ]]; then
-                first=$count
-            elif [[ $count != "$first" ]]; then
+                first=$counts
+            elif [[ $counts != "$first" ]]; then
                 echo "::endgroup::"
-                echo "::error::$name counted $first and then $count $unit, so it isn't deterministic." >&2
+                echo "::error::$name measured $(spell "$first") and then $(spell "$counts"), so it isn't deterministic." >&2
                 exit 1
             fi
         done
         echo "::endgroup::"
+        summary=$(spell "$first")
         if [[ ${sections:-0} == 0 ]]; then
             unmarked=$((unmarked + 1))
-            echo "$name: $first $unit in the whole process"
+            echo "$name: $summary in the whole process"
         else
-            echo "$name: $first $unit in its routine"
+            echo "$name: $summary in its routine"
         fi
-        printf '%s\t%s\n' "$name" "$first" >> "$counts"
+        printf '%s\t%s\n' "$name" "$first" >> "$table"
     done < "$selected"
 
     if ((unmarked > 0)); then
         echo "::warning::$unmarked benchmarks counted their whole process under $bin, setup included. Build them with criterion2's callgrind feature to count only each routine." >&2
     fi
 
-    jq -Rn --arg metric "$metric" \
-        '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
-        < "$counts" > "$temp/seabed-criterion-$tool.json"
+    for i in "${!metrics[@]}"; do
+        jq -Rn --arg metric "${metrics[i]}" --argjson column "$((i + 1))" \
+            '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[$column] | tonumber)}] | from_entries}' \
+            < "$table" > "$temp/seabed-criterion-${metrics[i]}.json"
+        results+=("$temp/seabed-criterion-${metrics[i]}.json")
+    done
 done
 
-for tool in "${tools[@]}"; do
-    SEABED_RESULTS="$temp/seabed-criterion-$tool.json" bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"
+for file in "${results[@]}"; do
+    SEABED_RESULTS="$file" bash "$(dirname -- "${BASH_SOURCE[0]}")/../upload/upload.sh"
 done

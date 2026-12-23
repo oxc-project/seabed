@@ -8,8 +8,8 @@ inputs:
   tools:
     description: >-
       The tools to run, separated by spaces, commas or newlines: inscount counts instructions; valgrind
-      estimates cycles from a cache simulation, about 20 to 50 times slower. Each tool uploads its own
-      metric. Defaults to inscount.
+      estimates cycles from a cache simulation, about 20 to 50 times slower; memory measures peak heap
+      bytes and heap allocations. Each tool uploads its own metrics. Defaults to inscount.
     default: ""
   tool:
     description: A single tool to run. Prefer tools; set one or the other.

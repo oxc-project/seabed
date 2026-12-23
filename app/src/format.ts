@@ -7,6 +7,8 @@ export const METRIC_LABEL: Record<Metric, string> = {
   instructions: "Instructions",
   cycles: "Estimated cycles",
   size: "File size",
+  memory: "Peak memory (bytes)",
+  allocations: "Allocations",
 };
 
 /** Each metric as a noun phrase, as in "amd64 instruction counts". */
@@ -14,7 +16,18 @@ export const METRIC_NOUN: Record<Metric, string> = {
   instructions: "instruction counts",
   cycles: "estimated cycles",
   size: "file sizes",
+  memory: "peak memory",
+  allocations: "allocation counts",
 };
+
+/**
+ * (value - base) / base. Counts are never negative, but some, such as allocations, can be zero: from
+ * zero to zero is no change, and from zero to more is an unbounded regression.
+ */
+export function relativeChange(value: number, base: number): number {
+  if (base === 0) return value === 0 ? 0 : Infinity;
+  return (value - base) / base;
+}
 
 const listFormat = new Intl.ListFormat("en-US", { type: "conjunction" });
 
@@ -29,6 +42,7 @@ export function formatCount(value: number): string {
 
 /** Formats a fractional change such as 0.0123 as "+1.23%". */
 export function formatChange(change: number): string {
+  if (change === Infinity) return "+∞";
   const percent = change * 100;
   const rounded = Math.abs(percent) < 0.005 ? 0 : percent;
   const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "±";

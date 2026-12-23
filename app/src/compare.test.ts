@@ -93,3 +93,26 @@ describe("compare", () => {
     expect(summary.geomeanChange).toBeNull();
   });
 });
+
+describe("counts of zero", () => {
+  it("compares from and to zero without dividing by it", () => {
+    const { rows, summary } = compare(
+      new Map([
+        ["still-none", 0],
+        ["now-some", 3],
+        ["now-none", 0],
+        ["more", 220],
+      ]),
+      baselines({ "still-none": 0, "now-some": 0, "now-none": 5, more: 200 }),
+    );
+    expect(rows.map((row) => [row.benchmark, row.status, row.change])).toEqual([
+      ["now-some", "regressed", Infinity],
+      ["more", "regressed", expect.closeTo(0.1)],
+      ["now-none", "improved", -1],
+      ["still-none", "unchanged", 0],
+    ]);
+    // Only "more" has a ratio to take; the rest still count by status.
+    expect(summary.geomeanChange).toBeCloseTo(0.1);
+    expect(summary).toMatchObject({ regressed: 2, improved: 1, unchanged: 1 });
+  });
+});

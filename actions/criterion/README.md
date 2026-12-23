@@ -93,3 +93,29 @@ in `tools`.
 Everything above applies: the same `callgrind` feature marks each routine, and each benchmark runs in
 its own process. Callgrind's count includes code in shared libraries such as libc, which inscount
 leaves out.
+
+## Peak memory and allocations
+
+With `memory` in `tools`, each benchmark also runs under
+[`seabed-memory`](../../tools/valgrind#peak-memory-and-allocations), and Seabed stores two more
+metrics: `memory`, the most bytes live on the heap at once during the routine, and `allocations`,
+how many heap blocks the routine allocated.
+
+```yaml
+      - uses: oxc-project/seabed/actions/criterion@<commit-sha>
+        with:
+          benchmarks: ${{ steps.build.outputs.benches }}
+          tools: inscount valgrind memory
+```
+
+- The peak includes every block live while the routine runs, including what setup allocated and
+  kept, such as the inputs and an arena reused across iterations. In test mode criterion2 runs the
+  routine once unmarked before the marked run, so an arena that the routine resets keeps the chunks
+  it grew to, and the marked run allocates few or none: its chunks count towards the peak, not the
+  allocations.
+- The counts cover every thread, and only memory that goes through `malloc` and its relatives.
+  Build the benchmarks with the system allocator; a statically linked allocator such as mimalloc
+  isn't seen.
+- The action uses `seabed-memory` from the path when it's there. It ships in the valgrind archive
+  from valgrind-v0.2.0, which isn't pinned yet, so until then put a build of that archive on the
+  path first.

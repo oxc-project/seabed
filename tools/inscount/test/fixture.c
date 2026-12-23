@@ -201,6 +201,34 @@ main(int argc, char **argv)
         return 0;
     }
 
+    /* Allocates `outside` bytes that stay live and `outside` more that it frees, then, in a marked
+     * section, `inside` bytes and then half as many, freeing each. The section allocates twice and
+     * peaks at outside + inside live bytes. More allocations follow outside the section. */
+    if (argc == 4 && strcmp(argv[1], "allocate") == 0) {
+        size_t outside = strtoull(argv[2], NULL, 10);
+        size_t inside = strtoull(argv[3], NULL, 10);
+        void *volatile kept, *volatile block;
+        if (outside == 0 || inside < 2)
+            return 2;
+        if ((kept = malloc(outside)) == NULL || (block = malloc(outside)) == NULL)
+            return 6;
+        free(block);
+        client_request(0x43540004);
+        if ((block = malloc(inside)) == NULL)
+            return 6;
+        free(block);
+        if ((block = malloc(inside / 2)) == NULL)
+            return 6;
+        free(block);
+        client_request(0x43540005);
+        if ((block = malloc(4 * outside)) == NULL)
+            return 6;
+        free(block);
+        free(kept);
+        puts("fixture complete");
+        return 0;
+    }
+
     /* Joins a thread that waits for a signal nobody sends. */
     if (argc == 2 && strcmp(argv[1], "deadlock") == 0) {
         static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;

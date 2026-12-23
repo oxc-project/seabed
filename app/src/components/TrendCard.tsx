@@ -2,7 +2,7 @@ import { Link } from "@void/react";
 import { useState } from "react";
 import { routeUrl } from "void/routes";
 import type { Arch, Metric } from "../constants";
-import { formatChange, formatCount, plural, shortSha } from "../format";
+import { formatChange, formatCount, plural, relativeChange, shortSha } from "../format";
 import type { Trend, TrendCommit } from "../trend";
 import { formatTick, niceScale } from "./HistoryChart";
 import { formatTime } from "./time";
@@ -135,7 +135,7 @@ export function TrendCard({ trend, commits, owner, repo, arch, metric }: Props) 
 
 /** A percentage, or the exact count difference when the change rounds to zero percent. */
 function formatDelta(from: number, to: number): string {
-  const change = to / from - 1;
+  const change = relativeChange(to, from);
   return Math.abs(change) < 0.00005 && to !== from ? signedCount(to - from) : formatChange(change);
 }
 
