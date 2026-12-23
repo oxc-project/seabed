@@ -47,17 +47,23 @@ export async function acceptUpload(input: {
   const existing = await findRun(identity.repository, identity.sha, body.arch);
   // Trusted counts replace whatever a fork uploaded for the same commit.
   if (trusted && existing !== undefined && !existing.trusted) await clearMeasurements(existing.id);
-  const { baseSha, ancestors, tree, baseTree } =
+  const { baseSha, ancestors, tree, baseTree, headSha } =
     input.ancestors !== undefined
       ? {
           baseSha: body.base_sha ?? null,
           ancestors: input.ancestors,
           ...(input.trees ?? { tree: null, baseTree: null }),
+          headSha: body.head_sha ?? null,
         }
       : // Later shards of the same commit reuse what the first shard fetched.
         existing !== undefined && existing.ancestors.length > 1
         ? existing
         : await resolveCommit(identity.repository, identity.sha, body.base_sha ?? null);
+  // The commit status goes to the head, so it comes from GitHub's merge commit, not the upload.
+  const pullHead = identity.prNumber === null ? null : headSha;
+  if (body.head_sha !== undefined && pullHead !== null && body.head_sha !== pullHead) {
+    logger.warn("seabed.head.mismatch", { repository: identity.repository, sha: identity.sha });
+  }
 
   const now = Date.now();
   const run = await upsertRun(
@@ -68,7 +74,7 @@ export async function acceptUpload(input: {
       event: identity.event,
       ref: identity.ref,
       prNumber: identity.prNumber,
-      headSha: body.head_sha ?? null,
+      headSha: pullHead,
       baseSha,
       ancestors,
       tree,
@@ -99,6 +105,8 @@ interface ResolvedCommit {
   ancestors: string[];
   tree: string | null;
   baseTree: string | null;
+  /** The merge commit's second parent: the pull request's head. Null when GitHub can't say. */
+  headSha: string | null;
 }
 
 /**
@@ -108,20 +116,29 @@ interface ResolvedCommit {
  * of the pull request below. Falls back to the base the upload reported when GitHub can't answer.
  */
 async function resolveCommit(repository: string, sha: string, reported: string | null): Promise<ResolvedCommit> {
-  const fallback = { baseSha: reported, ancestors: reported === null ? [] : [reported], tree: null, baseTree: null };
+  const fallback = {
+    baseSha: reported,
+    ancestors: reported === null ? [] : [reported],
+    tree: null,
+    baseTree: null,
+    headSha: null,
+  };
   const github = gitHubApp();
   if (github === null) return fallback;
   try {
     const measured = await github.commit(repository, sha);
-    const [baseSha] = measured.parents;
-    if (baseSha === undefined) return { baseSha: null, ancestors: [], tree: measured.tree, baseTree: null };
+    const [baseSha, headSha = null] = measured.parents;
+    if (baseSha === undefined) return { baseSha: null, ancestors: [], tree: measured.tree, baseTree: null, headSha };
     const commits = await github.commitsFrom(repository, baseSha, MAX_ANCESTORS);
-    if (commits[0]?.sha !== baseSha) return { ...fallback, baseSha, ancestors: [baseSha], tree: measured.tree };
+    if (commits[0]?.sha !== baseSha) {
+      return { ...fallback, baseSha, ancestors: [baseSha], tree: measured.tree, headSha };
+    }
     return {
       baseSha,
       ancestors: commits.map((commit) => commit.sha),
       tree: measured.tree,
       baseTree: commits[0].tree,
+      headSha,
     };
   } catch (error) {
     logger.warn("seabed.ancestors.failed", { repository, sha, error: String(error) });

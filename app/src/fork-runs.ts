@@ -20,6 +20,14 @@ export interface ForkMessage {
 const FORK_POLL_SECONDS = 60;
 /** Announced runs a repository may have waiting at once, which bounds forged announcements. */
 const MAX_PENDING_FORK_RUNS = 100;
+/**
+ * Announcements a repository may make in an hour, whatever became of them. Each costs GitHub API
+ * calls from the app's installation, so this keeps forged ones from spending its rate limit.
+ */
+const MAX_HOURLY_FORK_RUNS = 300;
+const HOUR_MS = 60 * 60 * 1000;
+/** Settled announcements are kept this long for debugging, then deleted. */
+const FORK_RUN_RETENTION_MS = 7 * 24 * HOUR_MS;
 
 export interface AnnounceResult {
   status: 200 | 202 | 403 | 429 | 503;
@@ -38,6 +46,9 @@ export async function announceForkRun(announcement: ForkAnnouncement, now = Date
   const registered = await registerForkRun(repository, runId, runAttempt, now, {
     maxPending: MAX_PENDING_FORK_RUNS,
     since: now - MAX_WAIT_MS,
+    maxPerHour: MAX_HOURLY_FORK_RUNS,
+    hourStart: now - HOUR_MS,
+    pruneBefore: now - FORK_RUN_RETENTION_MS,
   });
   if (registered === "busy") return { status: 429, message: `${repository} has too many fork runs waiting` };
   if (registered === "duplicate") return { status: 200, message: `Run ${runId} was already announced` };
@@ -58,10 +69,15 @@ export async function processForkRun(message: ForkMessage, now = Date.now()): Pr
 
   let check;
   try {
-    check = await collectForkRun(github, repository, runId);
+    check = await collectForkRun(github, repository, runId, runAttempt);
   } catch (error) {
-    // Runs that don't exist, or that the app can't read, never will; anything else retries.
-    if (error instanceof GitHubError && (error.status === 403 || error.status === 404 || error.status === 413)) {
+    // Runs that don't exist, or that the app can't read, never will; anything else retries,
+    // including a rate limit, which would otherwise reject real runs while it lasts.
+    if (
+      error instanceof GitHubError &&
+      !error.rateLimited &&
+      (error.status === 403 || error.status === 404 || error.status === 413)
+    ) {
       return settle("rejected", error.message);
     }
     throw error;

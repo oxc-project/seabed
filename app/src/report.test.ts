@@ -4,6 +4,7 @@ import {
   COMMENT_MARKER,
   FORK_NOTE,
   MAX_STATUS_DESCRIPTION,
+  code,
   commitStatus,
   headline,
   renderPullComment,
@@ -305,5 +306,16 @@ describe("memory", () => {
     );
     expect(status).toEqual({ state: "failure", description: "memory: 1 regressed; allocations: 1 regressed" });
     expect(status.description.length).toBeLessThanOrEqual(MAX_STATUS_DESCRIPTION);
+  });
+});
+
+describe("code", () => {
+  it("wraps plain names in backticks and escapes pipes", () => {
+    expect(code("parser[a|b]")).toBe("`parser[a\\|b]`");
+  });
+
+  it("fences names holding backticks with a longer run", () => {
+    expect(code("a`b")).toBe("`` a`b ``");
+    expect(code("x```y")).toBe("```` x```y ````");
   });
 });

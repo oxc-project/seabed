@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { uploadBodySchema } from "./upload";
+import { benchmarksSchema, uploadBodySchema } from "./upload";
 
 const SHA = "d".repeat(40);
 
@@ -38,5 +38,15 @@ describe("uploadBodySchema", () => {
   it("caps the number of benchmarks", () => {
     const benchmarks = Object.fromEntries(Array.from({ length: 2001 }, (_, index) => [`b${index}`, 1]));
     expect(uploadBodySchema.safeParse({ arch: "arm64", benchmarks }).success).toBe(false);
+  });
+});
+
+describe("benchmark names", () => {
+  it.each(["parser[checker.ts]", "lexer/unicode ✓", "a`b|c"])("accepts %j", (name) => {
+    expect(benchmarksSchema.safeParse({ [name]: 1 }).success).toBe(true);
+  });
+
+  it.each(["", "a\nb", "a\rb", "a\u0000b", "a\u202eb", "a\u2028b", "a\u200bb"])("rejects %j", (name) => {
+    expect(benchmarksSchema.safeParse({ [name]: 1 }).success).toBe(false);
   });
 });

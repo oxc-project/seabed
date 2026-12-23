@@ -97,7 +97,7 @@ async function workflowFinished(run: Run): Promise<boolean> {
     return (await github.workflowRunStatus(run.repository, run.githubRunId)) === "completed";
   } catch (error) {
     // Without access to the workflow run, report now rather than after the longest wait.
-    if (error instanceof GitHubError && (error.status === 403 || error.status === 404)) {
+    if (error instanceof GitHubError && !error.rateLimited && (error.status === 403 || error.status === 404)) {
       logger.warn("seabed.settle.unknown", { repository: run.repository, status: error.status });
       return true;
     }
@@ -132,6 +132,21 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
   const origin = env.SEABED_PUBLIC_URL;
 
   const latest = await latestPullRuns(run.repository, run.prNumber);
+
+  // The status goes first, so a comment that can't be posted, such as on a locked conversation,
+  // never leaves a required check pending. A newer push to the pull request supersedes this run;
+  // its own message sets the status. A fork's code produced its counts, so its runs set no status
+  // that a required check could rely on. Setting the same status again on a retry is harmless.
+  const isLatest = latest.some((pullRun) => pullRun.id === run.id);
+  if (isLatest && run.headSha !== null && run.trusted) {
+    const set = await github.setStatus(run.repository, run.headSha, {
+      context: `seabed/${run.arch}`,
+      ...commitStatus(comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary }))),
+      target_url: runUrl(origin, run),
+    });
+    if (!set) logger.info("seabed.status.skipped", { repository: run.repository, reason: "no statuses:write" });
+  }
+
   // A newer run, or another architecture, that's still waiting comments when its workflow finishes.
   if (!latest.some((pullRun) => pullRun.id !== run.id && isAwaiting(pullRun, now))) {
     const reports: ArchReport[] = await Promise.all(
@@ -142,18 +157,6 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
     );
     const body = renderPullComment(run.prNumber, reports);
     if ((await publishComment(github, run.repository, run.prNumber, body, now)) === "retry") return "retry";
-  }
-
-  // A newer push to the pull request supersedes this run; its own message sets the status. A fork's
-  // code produced its counts, so its runs set no status that a required check could rely on.
-  const isLatest = latest.some((pullRun) => pullRun.id === run.id);
-  if (isLatest && run.headSha !== null && run.trusted) {
-    const set = await github.setStatus(run.repository, run.headSha, {
-      context: `seabed/${run.arch}`,
-      ...commitStatus(comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary }))),
-      target_url: runUrl(origin, run),
-    });
-    if (!set) logger.info("seabed.status.skipped", { repository: run.repository, reason: "no statuses:write" });
   }
   return "done";
 }
