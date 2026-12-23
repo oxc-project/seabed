@@ -69,8 +69,7 @@ fi
 
 machine=$(uname -m)
 # Puts the tool on the path, from its pinned release unless it's there already. seabed-memory ships
-# in the valgrind archive, so its release is pinned separately from seabed-valgrind's: the valgrind
-# releases before v0.2.0 don't include it.
+# in the valgrind archive from v0.2.0, so both tools pin the same release.
 install_tool() {
     local tool=$1 version='' arch='' sha256=''
     describe "$tool"
@@ -78,8 +77,8 @@ install_tool() {
     case "$tool/$machine" in
         inscount/x86_64) version=v0.3.0 arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
         inscount/aarch64) version=v0.3.0 arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
-        valgrind/x86_64) version=v0.1.0 arch=amd64 sha256=a0e892969714de538629105954c62e595095c547f5b92726af24a1ba30e274b2 ;;
-        valgrind/aarch64) version=v0.1.0 arch=arm64 sha256=e5a06027a016bca6a1ab31b6de343b39b35fc85270cd1d7a62c48c3918f8005f ;;
+        valgrind/x86_64 | memory/x86_64) version=v0.2.0 arch=amd64 sha256=a2b5d37995f09607b5233a91814968d7c851eaedf1ad47d167a329c0585c68c0 ;;
+        valgrind/aarch64 | memory/aarch64) version=v0.2.0 arch=arm64 sha256=54abbcb63ce9d3834690d982af550d3efcaa943904b5f20bfe8b75dcb484aefd ;;
         *) ;;
     esac
     if [[ -z $version ]]; then

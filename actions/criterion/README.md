@@ -116,6 +116,5 @@ how many heap blocks the routine allocated.
 - The counts cover every thread, and only memory that goes through `malloc` and its relatives.
   Build the benchmarks with the system allocator; a statically linked allocator such as mimalloc
   isn't seen.
-- The action uses `seabed-memory` from the path when it's there. It ships in the valgrind archive
-  from valgrind-v0.2.0, which isn't pinned yet, so until then put a build of that archive on the
-  path first.
+- The action uses `seabed-memory` from the path when it's there. Otherwise it installs the
+  valgrind-v0.2.0 archive, which includes it, and checks the archive's SHA-256.
