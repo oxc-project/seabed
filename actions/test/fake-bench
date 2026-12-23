@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Stands in for a criterion2 bench executable: `--list` names its benchmarks, and
+# `--test --exact <name>` runs one.
+set -euo pipefail
+
+benchmarks=("parser/react.js" "lexer/with space.ts" "skipped/slow")
+if [[ ${1:-} == --list ]]; then
+    printf '%s: benchmark\n' "${benchmarks[@]}"
+    exit 0
+fi
+if [[ $# == 3 && $1 == --test && $2 == --exact ]]; then
+    for name in "${benchmarks[@]}"; do
+        if [[ $name == "$3" ]]; then
+            echo "Testing $name"
+            echo "Success"
+        fi
+    done
+    exit 0
+fi
+echo "fake-bench: unexpected arguments: $*" >&2
+exit 2

@@ -1,0 +1,76 @@
+name: actions
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/actions.yml
+      - actions/**
+      - tools/*/seabed-*
+      - tools/*/*.sh
+      - tools/*/test/*.sh
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/actions.yml
+      - actions/**
+      - tools/*/seabed-*
+      - tools/*/*.sh
+      - tools/*/test/*.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actions-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every shell script in actions/ and tools/, by extension or shebang, except Valgrind's source.
+      - name: Check shell scripts
+        shell: bash
+        run: |
+          shellcheck --version
+          files=()
+          while IFS= read -r file; do
+            if [[ $file == *.sh ]] || head -n 1 -- "$file" | grep -qE '^#!.*\b(ba)?sh\b'; then
+              files+=("$file")
+            fi
+          done < <(git ls-files -- actions tools ':!:tools/valgrind/src')
+          printf '%s\n' "${files[@]}"
+          shellcheck --external-sources "${files[@]}"
+
+  pins:
+    name: Pinned tool releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Downloads every archive the criterion action pins, for every architecture, and checks its SHA-256.
+      - run: bash actions/test/pins.sh
+
+  smoke:
+    name: Smoke test on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Runs the criterion and size actions' scripts as a fork's pull request would, with fake tools,
+      # and checks the files they save. Nothing is uploaded.
+      - run: bash actions/test/smoke.sh
