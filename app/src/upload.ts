@@ -3,7 +3,8 @@ import { ARCHES, MAX_BENCHMARK_NAME_LENGTH, MAX_BENCHMARKS_PER_UPLOAD, METRICS }
 
 export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, "Expected a full 40-character commit SHA");
 
-const countSchema = z.number().int().positive().refine(Number.isSafeInteger, "Counts must be safe integers");
+/** Counts can be zero, such as the allocations of a routine that allocates nothing. */
+const countSchema = z.number().int().nonnegative().refine(Number.isSafeInteger, "Counts must be safe integers");
 
 export const benchmarksSchema = z
   .record(z.string().min(1).max(MAX_BENCHMARK_NAME_LENGTH), countSchema)
