@@ -1,9 +1,12 @@
 # Seabed upload action
 
-Upload instruction counts from [`seabed-inscount`](../../tools/inscount), or estimated cycles from
-[`seabed-valgrind`](../../tools/valgrind), to Seabed. Seabed compares
+Upload instruction counts from [`seabed-inscount`](../../tools/inscount), estimated cycles from
+[`seabed-valgrind`](../../tools/valgrind), or peak heap bytes and allocations from
+[`seabed-memory`](../../tools/valgrind#peak-memory-and-allocations), to Seabed. Seabed compares
 each pull request with its base on `main`, comments on the pull request, and sets a
-`seabed/<arch>` commit status. Pushes to `main` become the baselines.
+`seabed/<arch>` commit status. Pushes to `main` become the baselines. The
+[criterion action](../criterion) and the [size action](../size) measure and upload through this
+action's script, so most repositories use one of those instead.
 
 Write the counts to a JSON file. Use the same benchmark names on every commit.
 
@@ -32,8 +35,9 @@ jobs:
       - name: Count instructions
         shell: bash
         run: |
+          # The program's own output goes to /dev/null, so only the count is captured.
           count() {
-            seabed-inscount -- "$@" 2> count.log || { cat count.log >&2; return 1; }
+            seabed-inscount -- "$@" > /dev/null 2> count.log || { cat count.log >&2; return 1; }
             sed -n 's/^seabed\.instructions=\([0-9][0-9]*\)$/\1/p' count.log
           }
           jq -n \
@@ -59,6 +63,8 @@ jobs:
   [Pull requests from forks](../../app/README.md#pull-requests-from-forks). Give the benchmark job
   no condition that skips forks; the job needs nothing beyond `pull_request`'s read-only token.
 - The step writes the comparison to the job summary and sets the `url` output to the full report.
+  On a pull request from a fork, nothing is uploaded during the job, so `url` is empty and the
+  report appears on the pull request once Seabed reads the artifact.
 
 | Input     | Default                       | Description                                              |
 | --------- | ----------------------------- | -------------------------------------------------------- |

@@ -113,17 +113,50 @@ Mark measured sections to leave that work out.
 
 ## GitHub Actions
 
-Download the published archive for the runner, confirm its checksum, and add it to the path, as
-the [inscount README](../inscount/README.md#github-actions) shows with `inscount` replaced by
-`valgrind` throughout. The [criterion action](../../actions/criterion) does this with
-`tool: valgrind`. Upload the estimates with the [upload action](../../actions/upload) and
-`metric: cycles`.
+The [criterion action](../../actions/criterion) installs the archive itself with
+`tools: valgrind` or `tools: memory`. To run the tools in your own steps, download the published
+archive for the runner, confirm its checksum, and add it to the path:
+
+```yaml
+- name: Install Seabed valgrind
+  shell: bash
+  run: |
+    version=v0.2.0
+    case "$(uname -m)" in
+      x86_64) arch=amd64 ;;
+      aarch64) arch=arm64 ;;
+      *) echo "Unsupported architecture" >&2; exit 1 ;;
+    esac
+    archive="seabed-valgrind-$version-linux-$arch.tar.gz"
+    release="https://github.com/oxc-project/seabed/releases/download/valgrind-$version"
+    install_dir="$RUNNER_TEMP/seabed-valgrind-$version"
+    mkdir -p -- "$install_dir"
+    cd -- "$install_dir"
+    curl --fail --silent --show-error --location --retry 3 "$release/$archive" -o "$archive"
+    curl --fail --silent --show-error --location --retry 3 "$release/$archive.sha256" -o "$archive.sha256"
+    sha256sum --check -- "$archive.sha256"
+    tar -xzf "$archive"
+    echo "$install_dir" >> "$GITHUB_PATH"
+- name: Estimate cycles
+  shell: bash
+  run: |
+    seabed-valgrind -- ./target/release/benchmark input.ts 2> cycles.log ||
+      { cat cycles.log >&2; exit 1; }
+    cycles=$(sed -n 's/^seabed\.cycles=\([0-9][0-9]*\)$/\1/p' cycles.log)
+    [[ $cycles =~ ^[0-9]+$ ]]
+    echo "Estimated cycles: $cycles" >> "$GITHUB_STEP_SUMMARY"
+```
+
+Upload the estimates with the [upload action](../../actions/upload) and `metric: cycles`, and
+`seabed-memory`'s counts with `metric: memory` and `metric: allocations`.
 
 ## Build on Linux
 
-From this directory, use a C compiler, make, autoconf, automake, curl and GNU coreutils. The
-build takes 5 to 10 minutes. Pass a directory as the second argument to keep the build and reuse it
-while the source is unchanged.
+From this directory, use a C compiler, make, autoconf, automake and GNU coreutils. On Debian and
+Ubuntu, also install `libc6-dbg`, as the [workflow](../../.github/workflows/valgrind.yml) does, for
+Valgrind's regression tests. The build takes 5 to 10 minutes. Pass a directory as the second argument to keep the build and reuse it while the source
+and `package.sh` are unchanged. The script only replaces a directory that's empty or holds an
+earlier build.
 
 ```sh
 bash package.sh /tmp/seabed-valgrind.tar.gz /tmp/valgrind-build
@@ -131,12 +164,18 @@ bash test/smoke.sh /tmp/seabed-valgrind.tar.gz
 bash test/memory.sh /tmp/seabed-valgrind.tar.gz
 ```
 
-Valgrind's own regression tests run against the kept build:
+Valgrind's own regression tests run against the kept build, as the workflow runs them:
 
 ```sh
 cd /tmp/valgrind-build
-make -C tests check && make -C callgrind/tests check && make -C dhat/tests check && make -C none/tests check
-perl tests/vg_regtest callgrind dhat none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest
+make -j"$(nproc)" -C tests check
+make -j"$(nproc)" -C callgrind/tests check
+make -j"$(nproc)" -C dhat/tests check
+make -j"$(nproc)" -C none/tests check
+# callgrind/tests/bug497723 profiles one of memcheck's test programs.
+make -C memcheck/tests bug445235_ada_demangle
+perl tests/vg_regtest callgrind dhat none/tests/cmdline1.vgtest none/tests/cmdline2.vgtest \
+  none/tests/seabed-*.vgtest
 ```
 
 ## Source and license

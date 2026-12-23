@@ -3,7 +3,7 @@ description: Measure each criterion benchmark with Seabed's tools, such as instr
 
 inputs:
   benchmarks:
-    description: Criterion bench executables, one per line. They run from the working directory.
+    description: Criterion bench executables, one per line. They run from $GITHUB_WORKSPACE.
     required: true
   tools:
     description: >-
