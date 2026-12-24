@@ -71,16 +71,3 @@ function trendOf(name: string, values: readonly (number | undefined)[]): Trend {
   const last = previous!;
   return { name, stretches, changes, first: first!, last, rangeChange: relativeChange(last, first!) };
 }
-
-/** Every measured commit's value, redrawn from a trend's kept points. */
-export function expandTrend(trend: Pick<Trend, "stretches">): Map<number, number> {
-  const values = new Map<number, number>();
-  for (const stretch of trend.stretches) {
-    for (let point = 0; point < stretch.length; point++) {
-      const [index, value] = stretch[point];
-      const end = point + 1 < stretch.length ? stretch[point + 1][0] : index + 1;
-      for (let at = index; at < end; at++) values.set(at, value);
-    }
-  }
-  return values;
-}

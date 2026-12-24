@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+import { memberOrgs } from "./access";
+import { repositorySchema, shaSchema } from "./upload";
 
 export const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
 export const OIDC_AUDIENCE = "seabed";
@@ -28,9 +30,9 @@ export class UploadAuthError extends Error {
 }
 
 const claimsSchema = z.object({
-  repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  repository: repositorySchema,
   repository_owner: z.string().min(1),
-  sha: z.string().regex(/^[0-9a-f]{40}$/),
+  sha: shaSchema,
   ref: z.string().min(1),
   event_name: z.string().min(1),
   run_id: z.string().regex(/^\d+$/),
@@ -54,13 +56,9 @@ export async function authenticate(
   return verifyUploadToken(token, { allowedOwners });
 }
 
+/** The owners that may upload, lowercased, from a comma-separated list. */
 export function parseOwners(value: string): Set<string> {
-  return new Set(
-    value
-      .split(",")
-      .map((owner) => owner.trim().toLowerCase())
-      .filter(Boolean),
-  );
+  return new Set(memberOrgs(value).map((owner) => owner.toLowerCase()));
 }
 
 export function pullRequestNumber(ref: string): number | null {

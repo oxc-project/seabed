@@ -14,19 +14,19 @@ import { z } from "zod";
 import type { Artifact, GitHubApp, PullRequest, WorkflowRun } from "./github";
 import { MAX_BENCHMARKS_PER_UPLOAD } from "./constants";
 import type { UploadIdentity } from "./oidc";
-import { shaSchema, uploadBodySchema, type UploadBody } from "./upload";
+import { repositorySchema, shaSchema, uploadBodySchema, type UploadBody } from "./upload";
 import { ZipError, readZip } from "./zip";
 
-export const FORK_ARTIFACT_PREFIX = "seabed-fork-";
+const FORK_ARTIFACT_PREFIX = "seabed-fork-";
 /** More than any workflow needs: one artifact per job that uploads. */
-export const MAX_FORK_ARTIFACTS = 50;
-export const MAX_ARTIFACT_BYTES = 1024 * 1024;
-export const MAX_UNZIPPED_BYTES = 8 * 1024 * 1024;
+const MAX_FORK_ARTIFACTS = 50;
+const MAX_ARTIFACT_BYTES = 1024 * 1024;
+const MAX_UNZIPPED_BYTES = 8 * 1024 * 1024;
 /** Result files a run's artifacts may hold in all: one per job, architecture and metric is plenty. */
 export const MAX_FORK_PAYLOADS = 100;
 
 export const forkAnnouncementSchema = z.object({
-  repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  repository: repositorySchema,
   run_id: z.string().regex(/^\d{1,20}$/),
   run_attempt: z.number().int().positive().max(1000).default(1),
 });
@@ -37,7 +37,7 @@ export type ForkAnnouncement = z.infer<typeof forkAnnouncementSchema>;
  * One file in a fork's artifact: an upload body plus what an OIDC token would have said, which
  * Seabed checks against GitHub before using it.
  */
-export const forkPayloadSchema = uploadBodySchema.extend({
+const forkPayloadSchema = uploadBodySchema.extend({
   /** The commit the job measured: GitHub's merge commit for the pull request. */
   sha: shaSchema,
   pr_number: z.number().int().positive(),

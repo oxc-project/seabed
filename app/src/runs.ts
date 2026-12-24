@@ -116,14 +116,18 @@ async function headMeasurements(runId: number, metric: Metric): Promise<Map<stri
   return new Map(rows.map((row) => [row.benchmark, row.value]));
 }
 
-/** The metrics a run measured, in `METRICS` order. */
+/**
+ * The metrics a run measured, in `METRICS` order. Every run has measured at least one; a run
+ * without measurements reads as instructions.
+ */
 export async function measuredMetrics(runId: number): Promise<Metric[]> {
   const rows = await db
     .selectDistinct({ metric: measurements.metric })
     .from(measurements)
     .where(eq(measurements.runId, runId));
   const measured = new Set(rows.map((row) => row.metric));
-  return METRICS.filter((metric) => measured.has(metric));
+  const metrics = METRICS.filter((metric) => measured.has(metric));
+  return metrics.length > 0 ? metrics : ["instructions"];
 }
 
 /**
@@ -205,11 +209,11 @@ export async function loadComparison(run: Run, metric: Metric): Promise<Comparis
   return compare(head, pickBaselines([...candidates, ...earlier]));
 }
 
-/** A comparison for each metric the run measured. Every run has measured at least one. */
+/** A comparison for each metric the run measured. */
 export async function loadComparisons(run: Run): Promise<MetricComparison[]> {
   const metrics = await measuredMetrics(run.id);
   return Promise.all(
-    (metrics.length > 0 ? metrics : (["instructions"] as const)).map(async (metric) => ({
+    metrics.map(async (metric) => ({
       metric,
       comparison: await loadComparison(run, metric),
     })),
@@ -226,8 +230,7 @@ export async function latestPullRuns(repository: string, prNumber: number): Prom
   return db.select().from(runs).where(inArray(runs.id, latest)).orderBy(runs.arch);
 }
 
-/** Pull request runs whose base commit just got its own results, so their reports can refresh. */
-/** Whether `run` measured the code of `dependent`'s base commit. */
+/** Matches runs whose base commit, or its tree, `run` measured. */
 function isBaseOf(run: Pick<Run, "sha" | "tree">) {
   return run.tree === null ? eq(runs.baseSha, run.sha) : or(eq(runs.baseSha, run.sha), eq(runs.baseTree, run.tree));
 }
