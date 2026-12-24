@@ -2,8 +2,8 @@ import { env } from "void/env";
 import { logger } from "void/log";
 import { queues } from "void/queues";
 import { summariesOf } from "./compare";
-import { GitHubApp, GitHubError, decideCommentAction, readAppConfig } from "./github";
-import { commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
+import { GitHubApp, GitHubError, decideCommentAction, readAppConfig, writeStickyComment } from "./github";
+import { COMMENT_MARKER, commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
 import {
   claimComment,
   finishAwaiting,
@@ -174,18 +174,10 @@ async function publishComment(
   if (action === "take-over" && !(await takeOverComment(repository, prNumber, claim.row.claimedAt, now))) {
     return "retry";
   }
-  if (action === "update" && claim.row.commentId !== null) {
-    try {
-      await github.updateComment(repository, claim.row.commentId, body);
-      return "done";
-    } catch (error) {
-      // Someone deleted the comment (404), or another app wrote it (403), as when Seabed moves to
-      // a new GitHub App; post a new one, which Seabed updates from then on.
-      if (!(error instanceof GitHubError && (error.status === 404 || error.status === 403))) throw error;
-      logger.warn("seabed.comment.recreate", { repository, prNumber, status: error.status });
-    }
-  }
-  const commentId = await github.createComment(repository, prNumber, body);
-  await setCommentId(repository, prNumber, commentId);
+  const knownId = action === "update" ? claim.row.commentId : null;
+  const commentId = await writeStickyComment(github, repository, prNumber, COMMENT_MARKER, body, knownId, (id, error) =>
+    logger.warn("seabed.comment.skip", { repository, prNumber, commentId: id, status: error.status }),
+  );
+  if (commentId !== knownId) await setCommentId(repository, prNumber, commentId);
   return "done";
 }
