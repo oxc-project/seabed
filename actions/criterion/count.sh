@@ -27,12 +27,25 @@ if [[ -n $duplicate_tools ]]; then
     exit 1
 fi
 
+# `size` uploads each executable's size in bytes. It runs nothing, so it isn't one of the tools that
+# measure benchmarks, and listing only `size` neither installs nor runs anything.
+size=false
+measuring=()
+for tool in "${tools[@]}"; do
+    if [[ $tool == size ]]; then
+        size=true
+    else
+        measuring+=("$tool")
+    fi
+done
+tools=(${measuring[@]+"${measuring[@]}"})
+
 # `describe` and the pinned releases.
 # shellcheck source=actions/criterion/tools.sh
 source "$here/tools.sh"
-for tool in "${tools[@]}"; do
+for tool in ${tools[@]+"${tools[@]}"}; do
     if ! describe "$tool"; then
-        echo "::error::Unknown tool '$tool'. Seabed's tools are inscount, valgrind and memory." >&2
+        echo "::error::Unknown tool '$tool'. Seabed's tools are inscount, valgrind, memory and size." >&2
         exit 1
     fi
 done
@@ -110,6 +123,19 @@ err="$work/err"
 selected="$work/selected"
 : > "$selected"
 trap 'rm -rf -- "$work"' EXIT
+# name<TAB>bytes for each executable, for `size`.
+sizes="$work/sizes"
+: > "$sizes"
+
+# An executable's name for `size`: its file name without the hash cargo appends to bench
+# executables in target/*/deps, so `parser-0123456789abcdef` is `parser` on every commit.
+size_name() {
+    local name=${1##*/}
+    if [[ $name =~ ^(.+)-[0-9a-f]{16}$ ]]; then
+        name=${BASH_REMATCH[1]}
+    fi
+    printf '%s' "$name"
+}
 # Benchmarks that match `exclude`.
 excluded=0
 
@@ -150,6 +176,13 @@ while IFS= read -r exe; do
         echo "::error::$exe isn't an executable." >&2
         exit 1
     fi
+    if [[ $size == true ]]; then
+        bytes=$(wc -c < "$exe" | tr -d '[:space:]')
+        echo "$(size_name "$exe"): $bytes bytes"
+        printf '%s\t%s\n' "$(size_name "$exe")" "$bytes" >> "$sizes"
+    fi
+    # Only `size`: nothing to list or run.
+    ((${#tools[@]} > 0)) || continue
 
     # Listing also downloads and caches the inputs, which keeps network work out of the counts.
     echo "::group::List $exe"
@@ -182,17 +215,25 @@ while IFS= read -r exe; do
     done <<< "$names"
 done <<< "$benchmarks"
 
+if [[ $size == true ]]; then
+    duplicates=$(cut -f1 -- "$sizes" | sort | uniq -d)
+    if [[ -n $duplicates ]]; then
+        echo "::error::Executables with the same name for size: $(paste -sd, - <<< "$duplicates"). Measure them with the size action and name each one." >&2
+        exit 1
+    fi
+fi
+
 duplicates=$(cut -f2 -- "$selected" | sort | uniq -d)
 if [[ -n $duplicates ]]; then
     echo "::error::Benchmarks listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
     exit 1
 fi
 
-if [[ -n $exclude ]] && ((excluded == 0)); then
+if [[ -n $exclude ]] && ((${#tools[@]} > 0 && excluded == 0)); then
     echo "::warning::exclude matched no benchmarks: '$exclude'." >&2
 fi
 
-if [[ ! -s $selected ]]; then
+if ((${#tools[@]} > 0)) && [[ ! -s $selected ]]; then
     echo "::error::exclude skipped every benchmark, so there is nothing to upload." >&2
     exit 1
 fi
@@ -211,6 +252,11 @@ spell() {
 
 # Every metric to upload. Each has its results in $temp/seabed-criterion-<metric>.json.
 results=()
+if [[ $size == true ]]; then
+    jq -Rn '{metric: "size", benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
+        < "$sizes" > "$temp/seabed-criterion-size.json"
+    results+=(size)
+fi
 for i in "${!tools[@]}"; do
     tool=${tools[i]} tool_path=${tool_paths[i]}
     describe "$tool"

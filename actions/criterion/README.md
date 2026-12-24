@@ -122,3 +122,27 @@ how many heap blocks the routine allocated.
   isn't seen.
 - The action uses `seabed-memory` from the path when it's there. Otherwise it installs the
   valgrind-v0.2.0 archive, which includes it, and checks the archive's SHA-256.
+
+## Executable sizes
+
+With `size` in `tools`, the action also uploads the size in bytes of each executable in
+`benchmarks`, as the `size` metric that the [size action](../size) uploads. The executables are
+already built, so this costs no build time and no run: it tracks how much code the benchmarked
+crates compile to, without building release binaries separately.
+
+```yaml
+      - uses: oxc-project/seabed/actions/criterion@<commit-sha>
+        with:
+          benchmarks: ${{ steps.build.outputs.benches }}
+          tools: inscount valgrind size
+```
+
+- Each size is named after its executable's file name, without the hash cargo appends, so
+  `target/release/deps/parser-0123456789abcdef` is `parser`. Two executables with the same name fail
+  the step.
+- A bench executable includes criterion and the benchmark code, and is built with the benchmark's
+  features and profile, so its size tracks changes to the code it links rather than what ships. Use
+  the size action for a released binary, library or WebAssembly module.
+- `size` alone installs no tool and runs nothing.
+- When a job runs the action more than once, as with a second build for `memory`, list `size` in
+  one of them: sizes under the same name replace each other.
