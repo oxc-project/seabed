@@ -3,6 +3,9 @@ import { ARCHES, MAX_BENCHMARK_NAME_LENGTH, MAX_BENCHMARKS_PER_UPLOAD, METRICS }
 
 export const shaSchema = z.string().regex(/^[0-9a-f]{40}$/, "Expected a full 40-character commit SHA");
 
+/** A repository as `owner/name`. */
+export const repositorySchema = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
+
 /** Counts can be zero, such as the allocations of a routine that allocates nothing. */
 const countSchema = z.number().int().nonnegative().refine(Number.isSafeInteger, "Counts must be safe integers");
 
@@ -10,7 +13,7 @@ const countSchema = z.number().int().nonnegative().refine(Number.isSafeInteger, 
  * A benchmark's name. Names appear in pull request comments, so control and invisible formatting
  * characters, such as newlines or bidirectional overrides, are refused.
  */
-export const benchmarkNameSchema = z
+const benchmarkNameSchema = z
   .string()
   .min(1)
   .max(MAX_BENCHMARK_NAME_LENGTH)
@@ -42,7 +45,7 @@ export type UploadBody = z.infer<typeof uploadBodySchema>;
 
 /** Development uploads also supply the claims and ancestry GitHub would provide. */
 export const devUploadBodySchema = uploadBodySchema.extend({
-  repository: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  repository: repositorySchema,
   sha: shaSchema,
   ref: z.string().min(1),
   event: z.string().min(1).default("push"),
@@ -55,5 +58,3 @@ export const devUploadBodySchema = uploadBodySchema.extend({
   /** False to store the run as a fork's, which reports but is never a baseline. */
   trusted: z.boolean().optional(),
 });
-
-export type DevUploadBody = z.infer<typeof devUploadBodySchema>;

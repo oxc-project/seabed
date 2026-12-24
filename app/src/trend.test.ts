@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
-import { buildTrends, expandTrend, type TrendRow } from "./trend";
+import { buildTrends, type Trend, type TrendRow } from "./trend";
 
 const RUNS = Array.from({ length: 8 }, (_, index) => ({ id: 100 + index }));
 
 /** Rows for one benchmark from values by commit index; `undefined` skips that commit. */
 function rows(benchmark: string, values: readonly (number | undefined)[]): TrendRow[] {
   return values.flatMap((value, index) => (value === undefined ? [] : [{ runId: 100 + index, benchmark, value }]));
+}
+
+/** Every measured commit's value, redrawn from a trend's kept points, to check that they lose nothing. */
+function expandTrend(trend: Pick<Trend, "stretches">): Map<number, number> {
+  const values = new Map<number, number>();
+  for (const stretch of trend.stretches) {
+    for (let point = 0; point < stretch.length; point++) {
+      const [index, value] = stretch[point];
+      const end = point + 1 < stretch.length ? stretch[point + 1][0] : index + 1;
+      for (let at = index; at < end; at++) values.set(at, value);
+    }
+  }
+  return values;
 }
 
 function expanded(values: readonly (number | undefined)[]): Map<number, number> {

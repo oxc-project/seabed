@@ -3,7 +3,7 @@ import { logger } from "void/log";
 import { queues } from "void/queues";
 import { UploadConflictError, acceptUpload } from "./accept";
 import { collectForkRun, type ForkAnnouncement } from "./fork";
-import { GitHubError } from "./github";
+import { isRefusal } from "./github";
 import { parseOwners } from "./oidc";
 import { MAX_WAIT_MS, gitHubApp } from "./publish";
 import { registerForkRun, settleForkRun } from "./runs";
@@ -73,13 +73,7 @@ export async function processForkRun(message: ForkMessage, now = Date.now()): Pr
   } catch (error) {
     // Runs that don't exist, or that the app can't read, never will; anything else retries,
     // including a rate limit, which would otherwise reject real runs while it lasts.
-    if (
-      error instanceof GitHubError &&
-      !error.rateLimited &&
-      (error.status === 403 || error.status === 404 || error.status === 413)
-    ) {
-      return settle("rejected", error.message);
-    }
+    if (isRefusal(error, [403, 404, 413])) return settle("rejected", error.message);
     throw error;
   }
 

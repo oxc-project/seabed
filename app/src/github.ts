@@ -20,6 +20,11 @@ export class GitHubError extends Error {
   }
 }
 
+/** Whether GitHub answered with one of `statuses` for good, rather than because of a rate limit. */
+export function isRefusal(error: unknown, statuses: readonly number[]): error is GitHubError {
+  return error instanceof GitHubError && !error.rateLimited && statuses.includes(error.status);
+}
+
 /** A 403 or 429 that GitHub sent because a rate limit ran out, which a retry can outlast. */
 export function isRateLimited(response: Response): boolean {
   if (response.status !== 403 && response.status !== 429) return false;
@@ -176,8 +181,7 @@ export class GitHubApp {
 
   /** The status of a workflow run's latest attempt, such as "in_progress" or "completed". */
   async workflowRunStatus(repository: string, runId: string): Promise<string> {
-    const run = await this.request<{ status: string }>(repository, "GET", `/repos/${repository}/actions/runs/${runId}`);
-    return run.status;
+    return (await this.workflowRun(repository, runId)).status;
   }
 
   async workflowRun(repository: string, runId: string): Promise<WorkflowRun> {
@@ -208,7 +212,7 @@ export class GitHubApp {
     const redirect = await this.fetchImpl(`${this.apiUrl()}${path}`, {
       method: "GET",
       redirect: "manual",
-      headers: { ...this.headers(`token ${token}`) },
+      headers: this.headers(`token ${token}`),
     });
     const location = redirect.headers.get("location");
     if (redirect.status < 300 || redirect.status >= 400 || location === null) {
@@ -287,8 +291,8 @@ export class GitHubApp {
 
   private async orgMembersToken(org: string): Promise<string> {
     const key = `org:${org}`;
-    const cached = this.tokens.get(key);
-    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached.token;
+    const cached = this.freshToken(key);
+    if (cached) return cached.token;
 
     const jwt = `Bearer ${await this.appJwt()}`;
     const installation = await this.call<{ id: number }>("GET", `/orgs/${org}/installation`, jwt);
@@ -349,8 +353,8 @@ export class GitHubApp {
    * without a redeploy.
    */
   private async installationToken(repository: string): Promise<CachedToken> {
-    const cached = this.tokens.get(repository);
-    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached;
+    const cached = this.freshToken(repository);
+    if (cached) return cached;
 
     const jwt = `Bearer ${await this.appJwt()}`;
     const installation = await this.call<{ id: number; permissions: Permissions }>(
@@ -376,6 +380,12 @@ export class GitHubApp {
     return token;
   }
 
+  /** A cached token with more than five minutes left. */
+  private freshToken(key: string): CachedToken | undefined {
+    const cached = this.tokens.get(key);
+    return cached && cached.expiresAt - this.now() > 5 * 60_000 ? cached : undefined;
+  }
+
   private async appJwt(): Promise<string> {
     this.signingKey ??= importPKCS8(normalizePrivateKey(this.config.privateKey), "RS256");
     const now = Math.floor(this.now() / 1000);
@@ -393,11 +403,6 @@ export class GitHubApp {
 
 /** Pages of 100 comments that `findComment` reads before giving up. */
 const COMMENT_SEARCH_PAGES = 10;
-
-/** Whether GitHub refused to edit a comment for good: it was deleted (404) or Seabed may not edit it (403). */
-function cannotEdit(error: unknown): boolean {
-  return error instanceof GitHubError && !error.rateLimited && (error.status === 404 || error.status === 403);
-}
 
 /**
  * Writes the pull request's single report comment and returns its ID. Edits `knownId` when
@@ -420,8 +425,9 @@ export async function writeStickyComment(
       await github.updateComment(repository, commentId, body);
       return true;
     } catch (error) {
-      if (!cannotEdit(error)) throw error;
-      onSkip(commentId, error as GitHubError);
+      // The comment was deleted (404) or Seabed may not edit it (403).
+      if (!isRefusal(error, [403, 404])) throw error;
+      onSkip(commentId, error);
       return false;
     }
   };

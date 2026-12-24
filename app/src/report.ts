@@ -37,11 +37,16 @@ export interface ArchReport {
   comparisons: readonly MetricComparison[];
 }
 
-/** Names what the report covers, such as "Seabed instruction counts". */
-function title(reports: readonly ArchReport[]): string {
-  const measured = METRICS.filter((metric) =>
+/** The metrics any of the reports measured, in `METRICS` order. */
+function measuredMetrics(reports: readonly ArchReport[]): Metric[] {
+  return METRICS.filter((metric) =>
     reports.some((report) => report.comparisons.some((entry) => entry.metric === metric)),
   );
+}
+
+/** Names what the report covers, such as "Seabed instruction counts". */
+function title(reports: readonly ArchReport[]): string {
+  const measured = measuredMetrics(reports);
   return `Seabed ${formatList((measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]))}`;
 }
 
@@ -186,9 +191,7 @@ function renderBody(reports: readonly ArchReport[], compact: boolean): string {
 
 /** Columns in `METRICS` order, then architecture order. Labels name only what varies. */
 function columnsOf(reports: readonly ArchReport[]): Column[] {
-  const metrics = METRICS.filter((metric) =>
-    reports.some((report) => report.comparisons.some((entry) => entry.metric === metric)),
-  );
+  const metrics = measuredMetrics(reports);
   const columns: Column[] = [];
   for (const metric of metrics) {
     for (const report of reports) {

@@ -2,7 +2,7 @@ import { env } from "void/env";
 import { logger } from "void/log";
 import { queues } from "void/queues";
 import { summariesOf } from "./compare";
-import { GitHubApp, GitHubError, decideCommentAction, readAppConfig, writeStickyComment } from "./github";
+import { GitHubApp, decideCommentAction, isRefusal, readAppConfig, writeStickyComment } from "./github";
 import { COMMENT_MARKER, commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
 import {
   claimComment,
@@ -33,7 +33,7 @@ const SETTLE_POLL_SECONDS = 30;
 export const MAX_WAIT_MS = 6 * 60 * 60_000;
 
 /** Whether a run is waiting for its workflow to finish before it reports. */
-export function isAwaiting(run: Pick<Run, "awaitingSince">, now: number): boolean {
+function isAwaiting(run: Pick<Run, "awaitingSince">, now: number): boolean {
   return run.awaitingSince !== null && now - run.awaitingSince < MAX_WAIT_MS;
 }
 
@@ -97,7 +97,7 @@ async function workflowFinished(run: Run): Promise<boolean> {
     return (await github.workflowRunStatus(run.repository, run.githubRunId)) === "completed";
   } catch (error) {
     // Without access to the workflow run, report now rather than after the longest wait.
-    if (error instanceof GitHubError && !error.rateLimited && (error.status === 403 || error.status === 404)) {
+    if (isRefusal(error, [403, 404])) {
       logger.warn("seabed.settle.unknown", { repository: run.repository, status: error.status });
       return true;
     }

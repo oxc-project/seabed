@@ -2,7 +2,7 @@ import { defineHandler, defineHead, type InferProps } from "void";
 import type { PageParams } from "void/routes";
 import { z } from "zod";
 import { THRESHOLD } from "../../../../../src/compare";
-import { ARCHES, METRICS, type Metric } from "../../../../../src/constants";
+import { ARCHES, METRICS } from "../../../../../src/constants";
 import { loadComparison, measuredMetrics, runsForCommit } from "../../../../../src/runs";
 import { shortSha } from "../../../../../src/format";
 
@@ -17,8 +17,7 @@ export const loader = defineHandler.withValidator({ query })(async (c, { query }
   const run = runs.find((candidate) => query.arch === undefined || candidate.arch === query.arch);
   if (run === undefined) return c.notFound();
 
-  const measured = await measuredMetrics(run.id);
-  const metrics: readonly Metric[] = measured.length > 0 ? measured : ["instructions"];
+  const metrics = await measuredMetrics(run.id);
   const metric = query.metric ?? metrics[0];
   if (!metrics.includes(metric)) return c.notFound();
   const comparison = await loadComparison(run, metric);
