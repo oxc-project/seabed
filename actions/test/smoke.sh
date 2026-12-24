@@ -74,7 +74,10 @@ check_saved() {
 }
 
 echo "== criterion"
-run_step SEABED_BENCHMARKS="$test_dir/fake-bench" SEABED_TOOLS="inscount, valgrind memory" \
+# A copy named like a cargo bench executable, whose hash `size` drops from the name.
+cp -- "$test_dir/fake-bench" "$temp/parser-0123456789abcdef"
+bench_bytes=$(wc -c < "$test_dir/fake-bench" | tr -d '[:space:]')
+run_step SEABED_BENCHMARKS="$temp/parser-0123456789abcdef" SEABED_TOOLS="inscount, valgrind memory size" \
     SEABED_REPEAT=2 SEABED_EXCLUDE='^skipped/' "$actions/criterion/count.sh" > "$temp/log" 2>&1 ||
     { cat -- "$temp/log" >&2; fail "count.sh failed"; }
 grep -qxF "inscount: $temp/bin/seabed-inscount" "$temp/log" || fail "count.sh didn't use seabed-inscount from the path"
@@ -82,7 +85,19 @@ check_saved \
     instructions '{"parser/react.js": 1001, "lexer/with space.ts": 2001}' \
     cycles '{"parser/react.js": 1002, "lexer/with space.ts": 2002}' \
     memory '{"parser/react.js": 1004, "lexer/with space.ts": 2004}' \
-    allocations '{"parser/react.js": 1005, "lexer/with space.ts": 2005}'
+    allocations '{"parser/react.js": 1005, "lexer/with space.ts": 2005}' \
+    size "{\"parser\": $bench_bytes}"
+
+echo "== criterion size only"
+# Only `size` neither installs a tool nor runs the executable, which would fail here.
+printf '#!/bin/sh\nexit 3\n' > "$temp/never-run"
+chmod +x -- "$temp/never-run"
+run_step SEABED_BENCHMARKS="$temp/never-run" SEABED_TOOLS=size SEABED_EXCLUDE=nothing \
+    "$actions/criterion/count.sh" > "$temp/log" 2>&1 ||
+    { cat -- "$temp/log" >&2; fail "count.sh failed with only size"; }
+! grep -q '^seabed-\|: /' "$temp/log" || { cat -- "$temp/log" >&2; fail "count.sh set up a tool for only size"; }
+! grep -q '::warning::' "$temp/log" || { cat -- "$temp/log" >&2; fail "count.sh warned with only size"; }
+check_saved size "{\"never-run\": $(wc -c < "$temp/never-run" | tr -d '[:space:]')}"
 
 echo "== size"
 work="$temp/work"
