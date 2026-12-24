@@ -1,6 +1,15 @@
 import { METRICS, type Arch, type Metric } from "./constants";
 import { THRESHOLD, type Comparison, type MetricComparison, type Row, type Summary } from "./compare";
-import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, formatList, plural, shortSha } from "./format";
+import {
+  METRIC_LABEL,
+  METRIC_NOUN,
+  formatChange,
+  formatCount,
+  formatList,
+  formatValue,
+  plural,
+  shortSha,
+} from "./format";
 
 export const COMMENT_MARKER = "<!-- seabed-report -->";
 
@@ -143,6 +152,7 @@ function changeCounts(summary: Summary): string[] {
 
 /** One column of the table: a metric measured on one architecture. */
 interface Column {
+  metric: Metric;
   label: string;
   url: string;
   comparison: Comparison;
@@ -186,6 +196,7 @@ function columnsOf(reports: readonly ArchReport[]): Column[] {
       if (entry === undefined) continue;
       const parts = [metrics.length > 1 ? METRIC_LABEL[metric] : null, reports.length > 1 ? report.run.arch : null];
       columns.push({
+        metric,
         label: parts.filter((part) => part !== null).join(" ") || METRIC_LABEL[metric],
         url: metricUrl(report.run.url, metric),
         comparison: entry.comparison,
@@ -248,7 +259,7 @@ function table(
     );
   }
   for (const line of lines.slice(0, limit)) {
-    const cells = line.cells.map(changeCell);
+    const cells = line.cells.map((row, i) => changeCell(row, columns[i].metric));
     if (detailed) {
       const row = line.cells[0];
       const base = row?.base == null ? "" : formatCount(row.base.value);
@@ -271,9 +282,10 @@ function table(
   return out;
 }
 
-function changeCell(row: Row | undefined): string {
+function changeCell(row: Row | undefined, metric: Metric): string {
   if (row === undefined) return "";
-  if (row.status === "new") return "new";
+  // A new benchmark has nothing to compare with, so the cell shows what it measured.
+  if (row.status === "new") return row.head === null ? "new" : `${formatValue(metric, row.head)} (new)`;
   if (row.status === "not-measured") return "not run";
   if (row.change === null) return "";
   const text = formatChange(row.change);
