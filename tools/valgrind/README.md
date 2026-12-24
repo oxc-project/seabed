@@ -63,20 +63,20 @@ like mimalloc or jemalloc linked into the program, isn't seen. Use the system al
 benchmarks do.
 
 The run uses the same reproducibility settings as `seabed-valgrind`, so threads allocate in the
-same order on every run, and the counts repeat exactly. DHAT's tracking of every read and write is off
-(`--seabed-accesses=no`, another of Seabed's changes), since the counts don't need it and it slows
-the run several times over. The
-[criterion action](../../actions/criterion) runs it with `tools: memory`, and uploads the peak as
-the `memory` metric and the allocation count as `allocations`.
+same order on every run, and the counts repeat exactly. DHAT's tracking of every read and write is
+off (`--seabed-accesses=no`, another of Seabed's changes), since the counts don't need it and it
+slows the run several times over. The [criterion action](../../actions/criterion) runs it with
+`tools: memory`, and uploads the peak as the `memory` metric and the allocation count as
+`allocations`.
 
 ## Measured sections
 
 A program limits the count to the code it measures with callgrind's
 `CALLGRIND_START_INSTRUMENTATION` and `CALLGRIND_STOP_INSTRUMENTATION` client requests, the same
-way inscount reads them. DHAT's `--seabed-sections`, another of Seabed's changes, reads them too. For example, the [criterion2](https://github.com/Boshen/criterion2.rs)
+way inscount reads them. For example, the [criterion2](https://github.com/Boshen/criterion2.rs)
 `callgrind` feature marks each benchmark's routine. A program that marks nothing is counted
-whole. Callgrind's `--seabed-sections` option, another of Seabed's changes, decides this in a single
-run: it counts from the start and discards everything before the first marked section.
+whole. The `--seabed-sections` option, one of Seabed's changes to callgrind and DHAT, decides this
+in a single run: it counts from the start and discards everything before the first marked section.
 
 ## Reproducibility
 
@@ -101,8 +101,8 @@ Other blocking calls, such as `read`, `poll`, `waitpid` or `nanosleep`, keep the
 wait, so a program whose threads wait for each other through pipes, sockets, `epoll` or a child
 process hangs. One whose threads all wait on futexes that no thread will wake fails with
 `seabed: every thread is waiting on a futex that no thread will wake`. PI futexes and
-`futex_waitv` aren't supported. Futexes are
-kept per process, so one shared with another process through shared memory never wakes. A signal
+`futex_waitv` aren't supported. Futexes are kept per process, so one shared with another process
+through shared memory never wakes. A signal
 sent to a thread that's waiting on a futex may not arrive until the futex is woken, and
 `sigsuspend`, `pause`, `ppoll` and `pselect` hold the turn while they wait for a signal, so they
 can hang. When timed waits run out, the longest-waiting one goes first, not the earliest deadline.
@@ -154,9 +154,9 @@ Upload the estimates with the [upload action](../../actions/upload) and `metric:
 
 From this directory, use a C compiler, make, autoconf, automake and GNU coreutils. On Debian and
 Ubuntu, also install `libc6-dbg`, as the [workflow](../../.github/workflows/valgrind.yml) does, for
-Valgrind's regression tests. The build takes 5 to 10 minutes. Pass a directory as the second argument to keep the build and reuse it while the source
-and `package.sh` are unchanged. The script only replaces a directory that's empty or holds an
-earlier build.
+Valgrind's regression tests. The build takes 5 to 10 minutes. Pass a directory as the second
+argument to keep the build and reuse it while the source and `package.sh` are unchanged. The script
+only replaces a directory that's empty or holds an earlier build.
 
 ```sh
 bash package.sh /tmp/seabed-valgrind.tar.gz /tmp/valgrind-build

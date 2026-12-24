@@ -1,8 +1,10 @@
 # Seabed criterion action
 
-Count the instructions each [criterion2](https://github.com/Boshen/criterion2.rs) benchmark executes
-with [`seabed-inscount`](../../tools/inscount), then upload the counts to Seabed with the
-[upload action](../upload).
+Measure each [criterion2](https://github.com/Boshen/criterion2.rs) benchmark with Seabed's tools,
+then upload the results to Seabed with the [upload action](../upload). By default it counts the
+instructions each benchmark executes with [`seabed-inscount`](../../tools/inscount);
+[estimated cycles](#estimated-cycles), [peak memory and allocations](#peak-memory-and-allocations)
+and [executable sizes](#executable-sizes) are one word each in `tools`.
 
 ```yaml
 jobs:
@@ -59,7 +61,6 @@ How it counts:
 | ------------ | ----------------------------- | -------------------------------------------------------------------- |
 | `benchmarks` | required                      | Criterion bench executables, one per line.                           |
 | `tools`      | `inscount`                    | The tools to run, separated by spaces, commas or newlines.           |
-| `tool`       |                               | A single tool; the older form of `tools`. Set one or the other.      |
 | `url`        | `https://oxc-seabed.void.app` | The Seabed app to upload to.                                         |
 | `repeat`     | `1`                           | Count each benchmark this many times, and fail if the counts differ. |
 | `exclude`    |                               | Skip benchmarks whose names match this extended regular expression.  |

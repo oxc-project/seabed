@@ -73,6 +73,16 @@ check_saved() {
     done
 }
 
+echo "== results"
+# The criterion and size actions write every results file with seabed_results.
+# shellcheck source=actions/upload/results.sh
+source "$actions/upload/results.sh"
+table=$'parser/react.js\t11\t12\nlexer/with space.ts\t21\t22'
+[[ $(seabed_results memory 2 <<< "$table" | jq -c .) == \
+    '{"metric":"memory","benchmarks":{"parser/react.js":12,"lexer/with space.ts":22}}' ]] ||
+    fail "seabed_results printed $(seabed_results memory 2 <<< "$table")"
+echo "ok: results"
+
 echo "== criterion"
 # A copy named like a cargo bench executable, whose hash `size` drops from the name.
 cp -- "$test_dir/fake-bench" "$temp/parser-0123456789abcdef"

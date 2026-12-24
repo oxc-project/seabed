@@ -92,7 +92,8 @@ if [[ -n $duplicates ]]; then
     exit 1
 fi
 
-jq -Rn '{metric: "size", benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
-    < "$sizes" > "$results"
+# shellcheck source=actions/upload/results.sh
+source "$here/../upload/results.sh"
+seabed_results size 1 < "$sizes" > "$results"
 
 SEABED_RESULTS=$results SEABED_METRIC=size bash "$here/../upload/upload.sh"
