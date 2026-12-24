@@ -40,6 +40,26 @@ export function formatCount(value: number): string {
   return countFormat.format(value);
 }
 
+const compactFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const BYTE_UNITS = ["B", "kB", "MB", "GB", "TB"];
+
+/**
+ * A value in a table cell: bytes for sizes and memory, in decimal units such as "204.0 MB", and
+ * other counts compactly, such as "321.2K".
+ */
+export function formatValue(metric: Metric, value: number): string {
+  if (metric === "size" || metric === "memory") {
+    let unit = 0;
+    let scaled = value;
+    while (scaled >= 1000 && unit < BYTE_UNITS.length - 1) {
+      scaled /= 1000;
+      unit++;
+    }
+    return unit === 0 ? `${value} B` : `${scaled.toFixed(1)} ${BYTE_UNITS[unit]}`;
+  }
+  return compactFormat.format(value);
+}
+
 /** Formats a fractional change such as 0.0123 as "+1.23%". */
 export function formatChange(change: number): string {
   if (change === Infinity) return "+∞";
