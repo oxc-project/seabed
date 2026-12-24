@@ -11,12 +11,8 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # directory of its own, which every upload from this step shares.
 unset SEABED_METRIC SEABED_ARCH SEABED_FORK_DIR
 
-# The tools to run, separated by spaces, commas or newlines. `tool` is the older single-tool input.
-if [[ -n ${SEABED_TOOLS:-} && -n ${SEABED_TOOL:-} ]]; then
-    echo "::error::Set tools or tool, not both." >&2
-    exit 1
-fi
-read -r -a tools <<< "$(tr ',\n' '  ' <<< "${SEABED_TOOLS:-${SEABED_TOOL:-inscount}}")"
+# The tools to run, separated by spaces, commas or newlines.
+read -r -a tools <<< "$(tr ',\n' '  ' <<< "${SEABED_TOOLS:-inscount}")"
 if ((${#tools[@]} == 0)); then
     echo "::error::tools lists no tools." >&2
     exit 1
@@ -54,6 +50,8 @@ done
 # tools all save into one directory, which the action uploads as one artifact.
 # shellcheck source=actions/upload/oidc.sh
 source "$here/../upload/oidc.sh"
+# shellcheck source=actions/upload/results.sh
+source "$here/../upload/results.sh"
 seabed_auth_mode
 if [[ $seabed_mode == fork ]]; then
     seabed_fork_dir
@@ -253,8 +251,7 @@ spell() {
 # Every metric to upload. Each has its results in $temp/seabed-criterion-<metric>.json.
 results=()
 if [[ $size == true ]]; then
-    jq -Rn '{metric: "size", benchmarks: [inputs | split("\t") | {key: .[0], value: (.[1] | tonumber)}] | from_entries}' \
-        < "$sizes" > "$temp/seabed-criterion-size.json"
+    seabed_results size 1 < "$sizes" > "$temp/seabed-criterion-size.json"
     results+=(size)
 fi
 for i in "${!tools[@]}"; do
@@ -294,9 +291,7 @@ for i in "${!tools[@]}"; do
     fi
 
     for m in "${!metrics[@]}"; do
-        jq -Rn --arg metric "${metrics[m]}" --argjson column "$((m + 1))" \
-            '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[$column] | tonumber)}] | from_entries}' \
-            < "$table" > "$temp/seabed-criterion-${metrics[m]}.json"
+        seabed_results "${metrics[m]}" "$((m + 1))" < "$table" > "$temp/seabed-criterion-${metrics[m]}.json"
         results+=("${metrics[m]}")
     done
 done
