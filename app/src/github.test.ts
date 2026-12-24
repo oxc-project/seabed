@@ -4,10 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   COMMENT_CLAIM_MS,
   GitHubApp,
+  GitHubError,
   decideCommentAction,
   isRateLimited,
   normalizePrivateKey,
   tokenPermissions,
+  writeStickyComment,
 } from "./github";
 
 /** GitHub issues PKCS#1 keys like this one. */
@@ -115,6 +117,19 @@ describe("GitHubApp", () => {
       }
       if (url.startsWith("https://blob.example/")) return new Response(new Uint8Array([1, 2, 3]));
       if (url.endsWith("/issues/5/comments")) return Response.json({ id: 1234 }, { status: 201 });
+      if (url.includes("/issues/6/comments?")) {
+        const page = Number(new URL(url).searchParams.get("page"));
+        if (page === 1) {
+          return Response.json(
+            Array.from({ length: 100 }, (_, i) => ({ id: i, body: i === 3 ? "<!-- m -->\nold" : "chatter" })),
+          );
+        }
+        return Response.json([
+          { id: 200, body: "quotes <!-- m --> later" },
+          { id: 201, body: "<!-- m -->\nnewer" },
+          { id: 202, body: null },
+        ]);
+      }
       if (url.includes("/statuses/")) return Response.json({}, { status: 201 });
       return new Response("not found", { status: 404 });
     };
@@ -194,6 +209,70 @@ describe("GitHubApp", () => {
       method: "POST",
       url: `https://api.github.com/repos/oxc-project/oxc/statuses/${"a".repeat(40)}`,
     });
+  });
+
+  it("finds the newest comment that starts with the marker across pages", async () => {
+    const { app, calls } = stubGitHub({ metadata: "read", pull_requests: "write" });
+    expect(await app.findComment("oxc-project/oxc", 6, "<!-- m -->")).toBe(201);
+    expect(calls.filter((call) => call.url.includes("/issues/6/comments?")).map((call) => call.url)).toEqual([
+      "https://api.github.com/repos/oxc-project/oxc/issues/6/comments?per_page=100&page=1",
+      "https://api.github.com/repos/oxc-project/oxc/issues/6/comments?per_page=100&page=2",
+    ]);
+  });
+});
+
+describe("writeStickyComment", () => {
+  function fakeGitHub(options: { refuse?: Record<number, GitHubError>; existing?: number | null }) {
+    const log: string[] = [];
+    const github = {
+      async updateComment(_repository: string, commentId: number) {
+        log.push(`update ${commentId}`);
+        const error = options.refuse?.[commentId];
+        if (error) throw error;
+      },
+      async createComment() {
+        log.push("create");
+        return 99;
+      },
+      async findComment() {
+        log.push("find");
+        return options.existing ?? null;
+      },
+    };
+    const write = (knownId: number | null) =>
+      writeStickyComment(github, "oxc-project/oxc", 5, "<!-- m -->", "<!-- m -->\nbody", knownId);
+    return { log, write };
+  }
+
+  it("edits the known comment", async () => {
+    const { log, write } = fakeGitHub({});
+    expect(await write(7)).toBe(7);
+    expect(log).toEqual(["update 7"]);
+  });
+
+  it("edits an existing report rather than posting a second one when its ID is unknown", async () => {
+    const { log, write } = fakeGitHub({ existing: 8 });
+    expect(await write(null)).toBe(8);
+    expect(log).toEqual(["find", "update 8"]);
+  });
+
+  it("falls back to the report on the pull request when the known comment is gone", async () => {
+    const { log, write } = fakeGitHub({ refuse: { 7: new GitHubError("gone", 404) }, existing: 8 });
+    expect(await write(7)).toBe(8);
+    expect(log).toEqual(["update 7", "find", "update 8"]);
+  });
+
+  it("posts a new comment only when no report can be edited", async () => {
+    const { log, write } = fakeGitHub({ refuse: { 7: new GitHubError("forbidden", 403) }, existing: 7 });
+    expect(await write(7)).toBe(99);
+    expect(log).toEqual(["update 7", "find", "create"]);
+    expect(await fakeGitHub({}).write(null)).toBe(99);
+  });
+
+  it("retries a rate limit instead of posting a duplicate", async () => {
+    const { log, write } = fakeGitHub({ refuse: { 7: new GitHubError("slow down", 403, true) } });
+    await expect(write(7)).rejects.toThrow("slow down");
+    expect(log).toEqual(["update 7"]);
   });
 });
 

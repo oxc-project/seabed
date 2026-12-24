@@ -240,6 +240,21 @@ export class GitHubApp {
     await this.request(repository, "PATCH", `/repos/${repository}/issues/comments/${commentId}`, { body });
   }
 
+  /** The newest comment on the issue whose body starts with `marker`, among its first 1000 comments. */
+  async findComment(repository: string, issue: number, marker: string): Promise<number | null> {
+    let found: number | null = null;
+    for (let page = 1; page <= COMMENT_SEARCH_PAGES; page++) {
+      const comments = await this.request<{ id: number; body?: string | null }[]>(
+        repository,
+        "GET",
+        `/repos/${repository}/issues/${issue}/comments?per_page=100&page=${page}`,
+      );
+      for (const comment of comments) if (comment.body?.startsWith(marker)) found = comment.id;
+      if (comments.length < 100) break;
+    }
+    return found;
+  }
+
   /** Returns false, without calling GitHub, when the app can't write commit statuses. */
   async setStatus(
     repository: string,
@@ -374,6 +389,46 @@ export class GitHubApp {
         .sign(await this.signingKey)
     );
   }
+}
+
+/** Pages of 100 comments that `findComment` reads before giving up. */
+const COMMENT_SEARCH_PAGES = 10;
+
+/** Whether GitHub refused to edit a comment for good: it was deleted (404) or Seabed may not edit it (403). */
+function cannotEdit(error: unknown): boolean {
+  return error instanceof GitHubError && !error.rateLimited && (error.status === 404 || error.status === 403);
+}
+
+/**
+ * Writes the pull request's single report comment and returns its ID. Edits `knownId` when
+ * there is one; otherwise, or when that comment is gone, edits the newest comment that starts with
+ * `marker`, such as one whose ID Seabed lost, so a rebase or rerun never stacks a second report.
+ * Posts a new comment only when neither can be edited. A rate limit throws, so the report retries
+ * later instead of posting a duplicate.
+ */
+export async function writeStickyComment(
+  github: Pick<GitHubApp, "updateComment" | "createComment" | "findComment">,
+  repository: string,
+  issue: number,
+  marker: string,
+  body: string,
+  knownId: number | null,
+  onSkip: (commentId: number, error: GitHubError) => void = () => {},
+): Promise<number> {
+  const tryUpdate = async (commentId: number): Promise<boolean> => {
+    try {
+      await github.updateComment(repository, commentId, body);
+      return true;
+    } catch (error) {
+      if (!cannotEdit(error)) throw error;
+      onSkip(commentId, error as GitHubError);
+      return false;
+    }
+  };
+  if (knownId !== null && (await tryUpdate(knownId))) return knownId;
+  const existing = await github.findComment(repository, issue, marker);
+  if (existing !== null && existing !== knownId && (await tryUpdate(existing))) return existing;
+  return github.createComment(repository, issue, body);
 }
 
 export type CommentAction = "create" | "update" | "wait" | "take-over";

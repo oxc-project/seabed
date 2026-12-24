@@ -31,7 +31,9 @@ compares each pull request with its base, and reports the result on the pull req
    uploaded it finishes: a queue consumer (`queues/report.ts`) checks the run's status every 30
    seconds. Then it updates one comment on the pull request and sets a `seabed/<arch>` status on
    its head commit. A pull request whose base is still being measured waits for that run too. When a
-   baseline arrives after a pull request's run, the pull request's report refreshes.
+   baseline arrives after a pull request's run, the pull request's report refreshes. Rebases and
+   reruns edit that same comment: if Seabed loses its ID or can't edit it, it adopts the newest
+   comment that starts with `<!-- seabed-report -->` before posting a new one.
 
 Pages and the read API need a GitHub sign-in (`auth.ts`, `middleware/01.access.ts`). Only members
 of an organization in `SEABED_ALLOWED_OWNERS` can sign in: Seabed asks GitHub, as the app, whether
