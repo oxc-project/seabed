@@ -67,6 +67,7 @@ function fixture(): Fixture {
     },
     pull: {
       number: 42,
+      state: "open",
       head: { sha: HEAD, ref: "fix-parser", repo: { full_name: "contributor/oxc" } },
       base: { repo: { full_name: REPO } },
     },

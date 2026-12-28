@@ -7,6 +7,7 @@ export const METRIC_LABEL: Record<Metric, string> = {
   instructions: "Instructions",
   cycles: "Estimated cycles",
   size: "File size",
+  peak: "Peak memory growth (bytes)",
   memory: "Peak memory (bytes)",
   allocations: "Allocations",
 };
@@ -16,6 +17,7 @@ export const METRIC_NOUN: Record<Metric, string> = {
   instructions: "instruction counts",
   cycles: "estimated cycles",
   size: "file sizes",
+  peak: "peak memory growth",
   memory: "peak memory",
   allocations: "allocation counts",
 };
@@ -48,7 +50,7 @@ const BYTE_UNITS = ["B", "kB", "MB", "GB", "TB"];
  * other counts compactly, such as "321.2K".
  */
 export function formatValue(metric: Metric, value: number): string {
-  if (metric === "size" || metric === "memory") {
+  if (metric === "size" || metric === "peak" || metric === "memory") {
     let unit = 0;
     let scaled = value;
     while (scaled >= 1000 && unit < BYTE_UNITS.length - 1) {
@@ -58,6 +60,12 @@ export function formatValue(metric: Metric, value: number): string {
     return unit === 0 ? `${value} B` : `${scaled.toFixed(1)} ${BYTE_UNITS[unit]}`;
   }
   return compactFormat.format(value);
+}
+
+/** A change's values, as in "2 → 3", or exact when rounding would hide the difference. */
+export function formatStep(metric: Metric, from: number, to: number): string {
+  const [before, after] = [formatValue(metric, from), formatValue(metric, to)];
+  return before === after ? `${formatCount(from)} → ${formatCount(to)}` : `${before} → ${after}`;
 }
 
 /** Formats a fractional change such as 0.0123 as "+1.23%". */

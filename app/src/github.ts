@@ -129,6 +129,7 @@ export interface WorkflowRun {
 
 export interface PullRequest {
   number: number;
+  state: "open" | "closed";
   head: { sha: string; ref: string; repo: { full_name: string } | null };
   base: { repo: { full_name: string } };
 }
@@ -238,6 +239,15 @@ export class GitHubApp {
       },
     );
     return comment.id;
+  }
+
+  async commentBody(repository: string, commentId: number): Promise<string> {
+    const comment = await this.request<{ body?: string | null }>(
+      repository,
+      "GET",
+      `/repos/${repository}/issues/comments/${commentId}`,
+    );
+    return comment.body ?? "";
   }
 
   async updateComment(repository: string, commentId: number, body: string): Promise<void> {

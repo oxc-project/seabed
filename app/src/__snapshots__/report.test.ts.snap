@@ -4,15 +4,15 @@ exports[`cycles > leaves the architecture out when only one reported 1`] = `
 "<!-- seabed-report -->
 ## Seabed instruction counts and estimated cycles
 
-**Merging #123 will regress 1 benchmark and improve 1.**
+**Merging #123 will regress 1 benchmark (estimated cycles) and improve 1 benchmark (instruction counts).**
 
 Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
 Compared with [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).
 
 | Benchmark | Instructions | Estimated cycles |
 | --- | ---: | ---: |
-| \`parser\` | ±0.00% | 🔴 **+7.14%** |
-| \`linter\` | 🟢 **-10.00%** | ±0.00% |
+| \`parser\` | ±0.00% | 🔴 **+7.14%** (1.4K → 1.5K) |
+| \`linter\` | 🟢 **-10.00%** (1K → 900) | ±0.00% |
 | _Geometric mean_ | _-5.13%_ | _+3.51%_ |
 
 Full reports: [Instructions](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64) · [Estimated cycles](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64&metric=cycles)
@@ -23,15 +23,15 @@ exports[`cycles > puts every metric in one table 1`] = `
 "<!-- seabed-report -->
 ## Seabed instruction counts and estimated cycles
 
-**Merging #123 will regress 1 benchmark and improve 1.**
+**Merging #123 will regress 1 benchmark (estimated cycles) and improve 1 benchmark (instruction counts).**
 
 Measured [\`2222222\`](https://github.com/oxc-project/oxc/commit/2222222222222222222222222222222222222222) merged into [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).<br>
 Compared with [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333333333333333333333333333333333).
 
 | Benchmark | Instructions amd64 | Instructions arm64 | Estimated cycles amd64 | Estimated cycles arm64 |
 | --- | ---: | ---: | ---: | ---: |
-| \`parser\` | ±0.00% | ±0.00% | 🔴 **+7.14%** | 🔴 **+7.14%** |
-| \`linter\` | 🟢 **-10.00%** | 🟢 **-10.00%** | ±0.00% | ±0.00% |
+| \`parser\` | ±0.00% | ±0.00% | 🔴 **+7.14%** (1.4K → 1.5K) | 🔴 **+7.14%** (1.4K → 1.5K) |
+| \`linter\` | 🟢 **-10.00%** (1K → 900) | 🟢 **-10.00%** (1K → 900) | ±0.00% | ±0.00% |
 | _Geometric mean_ | _-5.13%_ | _-5.13%_ | _+3.51%_ | _+3.51%_ |
 
 Full reports: [Instructions amd64](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64) · [Instructions arm64](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=arm64) · [Estimated cycles amd64](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=amd64&metric=cycles) · [Estimated cycles arm64](https://oxc-seabed.void.app/oxc-project/oxc/runs/1111111111111111111111111111111111111111?arch=arm64&metric=cycles)
@@ -49,7 +49,7 @@ Compared with [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333
 
 | Benchmark | amd64 | arm64 |
 | --- | ---: | ---: |
-| \`parser[checker.ts]\` | 🔴 **+10.00%** | -1.00% |
+| \`parser[checker.ts]\` | 🔴 **+10.00%** (1M → 1.1M) | -1.00% |
 | _Geometric mean_ | _+4.88%_ | _-1.00%_ |
 
 <details><summary>3 other benchmarks (1 new, 1 not run)</summary>
@@ -57,8 +57,9 @@ Compared with [\`3333333\`](https://github.com/oxc-project/oxc/commit/3333333333
 | Benchmark | amd64 | arm64 |
 | --- | ---: | ---: |
 | \`added\` | 7 (new) |  |
-| \`a\\|b\` | ±0.00% |  |
 | \`gone\` | not run |  |
+
+1 other benchmark didn't change.
 
 </details>
 

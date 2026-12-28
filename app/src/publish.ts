@@ -1,11 +1,19 @@
 import { env } from "void/env";
 import { logger } from "void/log";
 import { queues } from "void/queues";
-import { summariesOf } from "./compare";
+import { summariesOf, type MetricComparison } from "./compare";
 import { GitHubApp, decideCommentAction, isRefusal, readAppConfig, writeStickyComment } from "./github";
-import { COMMENT_MARKER, commitStatus, renderPullComment, type ArchReport, type RunContext } from "./report";
+import {
+  COMMENT_MARKER,
+  commitStatus,
+  outdatedNote,
+  renderPullComment,
+  type ArchReport,
+  type RunContext,
+} from "./report";
 import {
   claimComment,
+  commentedPulls,
   finishAwaiting,
   getRun,
   latestPullRuns,
@@ -149,16 +157,66 @@ export async function reportRun(runId: number, now = Date.now()): Promise<Report
 
   // A newer run, or another architecture, that's still waiting comments when its workflow finishes.
   if (!latest.some((pullRun) => pullRun.id !== run.id && isAwaiting(pullRun, now))) {
-    const reports: ArchReport[] = await Promise.all(
-      latest.map(async (pullRun) => ({
-        run: runContext(pullRun, origin),
-        comparisons: pullRun.id === run.id ? comparisons : await loadComparisons(pullRun),
-      })),
-    );
-    const body = renderPullComment(run.prNumber, reports);
+    const body = renderPullComment(run.prNumber, await archReports(latest, origin, new Map([[run.id, comparisons]])));
     if ((await publishComment(github, run.repository, run.prNumber, body, now)) === "retry") return "retry";
   }
   return "done";
+}
+
+/** `loaded` holds comparisons already at hand, by run ID. */
+async function archReports(
+  pullRuns: readonly Run[],
+  origin: string,
+  loaded: ReadonlyMap<number, MetricComparison[]> = new Map(),
+): Promise<ArchReport[]> {
+  return Promise.all(
+    pullRuns.map(async (pullRun) => ({
+      run: runContext(pullRun, origin),
+      comparisons: loaded.get(pullRun.id) ?? (await loadComparisons(pullRun)),
+    })),
+  );
+}
+
+/** Comments whose results are older than this aren't checked for newer commits. */
+const OUTDATED_WINDOW_MS = 14 * 24 * 60 * 60_000;
+/** Each check costs a GitHub request, and D1 and GitHub requests share a Worker's subrequest limit. */
+const MAX_OUTDATED_CHECKS = 100;
+
+/**
+ * Notes on open pull requests' comments when the latest commit has no results, such as while its
+ * workflow run waits for approval, so that older results don't pass for current ones. The next
+ * report rewrites the comment without the note.
+ */
+export async function markOutdatedComments(now = Date.now()): Promise<void> {
+  const github = gitHubApp();
+  if (github === null) return;
+  for (const pull of await commentedPulls(now - OUTDATED_WINDOW_MS, MAX_OUTDATED_CHECKS)) {
+    try {
+      await markOutdated(github, pull, now);
+    } catch (error) {
+      logger.warn("seabed.outdated.failed", { ...pull, error: String(error) });
+    }
+  }
+}
+
+async function markOutdated(
+  github: GitHubApp,
+  { repository, prNumber, commentId }: { repository: string; prNumber: number; commentId: number },
+  now: number,
+): Promise<void> {
+  const { state, head } = await github.pullRequest(repository, prNumber);
+  if (state !== "open") return;
+  const latest = await latestPullRuns(repository, prNumber);
+  // A run that's waiting for its workflow rewrites the comment when it reports.
+  if (latest.length === 0 || latest.some((run) => run.headSha === head.sha || isAwaiting(run, now))) return;
+  if ((await github.commentBody(repository, commentId)).includes(outdatedNote(repository, head.sha))) return;
+  const body = renderPullComment(prNumber, await archReports(latest, env.SEABED_PUBLIC_URL), head.sha);
+  await github.updateComment(repository, commentId, body);
+  // A report that landed meanwhile may have been overwritten, so send it again.
+  const version = (run: Run) => `${run.id}:${run.updatedAt}`;
+  const seen = new Set(latest.map(version));
+  const newer = (await latestPullRuns(repository, prNumber)).filter((run) => !seen.has(version(run)));
+  await Promise.all(newer.map((run) => queues.report.send({ runId: run.id })));
 }
 
 async function publishComment(

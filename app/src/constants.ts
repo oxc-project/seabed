@@ -3,10 +3,11 @@ export type Arch = (typeof ARCHES)[number];
 
 /**
  * What a count measures: instructions from seabed-inscount, estimated cycles from seabed-valgrind,
- * the size in bytes of any file, such as a release binary or archive, or, from seabed-memory, the
- * peak bytes of live heap (memory) and the number of heap allocations.
+ * the size in bytes of any file, such as a release binary or archive, or, from seabed-memory, how
+ * far the live heap grew during the routine (peak) and the number of heap allocations. Older
+ * uploads measured the whole live heap instead, setup included (memory).
  */
-export const METRICS = ["instructions", "cycles", "size", "memory", "allocations"] as const;
+export const METRICS = ["instructions", "cycles", "size", "peak", "memory", "allocations"] as const;
 export type Metric = (typeof METRICS)[number];
 
 /** Runs from pushes to this ref form each benchmark's history. */
