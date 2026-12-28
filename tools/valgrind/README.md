@@ -131,7 +131,7 @@ archive for the runner, confirm its checksum, and add it to the path:
 - name: Install Seabed valgrind
   shell: bash
   run: |
-    version=vTODO
+    version=v0.3.0
     case "$(uname -m)" in
       x86_64) arch=amd64 ;;
       aarch64) arch=arm64 ;;

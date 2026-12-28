@@ -97,7 +97,7 @@ in `tools`.
 The same `callgrind` feature marks each routine, and each benchmark runs in its own process. Unlike
 inscount, callgrind counts every thread, and includes code in shared libraries such as libc. The
 action uses `seabed-valgrind` from the path when it's there. Otherwise it installs the
-valgrind-vTODO archive and checks its SHA-256.
+valgrind-v0.3.0 archive and checks its SHA-256.
 
 ## Peak memory and allocations
 
@@ -125,7 +125,7 @@ metrics: `peak`, the most bytes the live heap rose above its level when the rout
   Build the benchmarks with the system allocator; a statically linked allocator such as mimalloc
   isn't seen.
 - The action uses `seabed-memory` from the path when it's there. Otherwise it installs the
-  valgrind-vTODO archive, which includes it, and checks the archive's SHA-256.
+  valgrind-v0.3.0 archive, which includes it, and checks the archive's SHA-256.
 
 ## Executable sizes
 

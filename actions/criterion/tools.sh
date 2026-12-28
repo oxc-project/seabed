@@ -28,14 +28,11 @@ seabed_machines=(x86_64 aarch64)
 # returns 1 when there's none. Take each SHA-256 from the release's .sha256 file. seabed-memory
 # ships in the valgrind archive, so both tools pin the same release.
 pin_tool() {
-    # TODO: before merging, pin the first valgrind release whose seabed-memory reports
-    # seabed.peak_growth_bytes: set version and both SHA-256s below, and replace valgrind-vTODO in
-    # README.md and version=vTODO in tools/valgrind/README.md. actions/test/pins.sh fails until then.
     case "$1/$2" in
         inscount/x86_64) version=v0.3.0 arch=amd64 sha256=d739a355b68d51919daf905333cc8e0b1e81e8f7d247e75e9d6d515d41582b84 ;;
         inscount/aarch64) version=v0.3.0 arch=arm64 sha256=0bca9ddb986d3a50328616fffe790ab46224f7702134ad34c00ec74a450aa72a ;;
-        valgrind/x86_64 | memory/x86_64) version=vTODO arch=amd64 sha256=TODO ;;
-        valgrind/aarch64 | memory/aarch64) version=vTODO arch=arm64 sha256=TODO ;;
+        valgrind/x86_64 | memory/x86_64) version=v0.3.0 arch=amd64 sha256=4ad2fbe94ce78fd2a8172472f2dcfa8cef95283dda963c29328e5a85fecc90c5 ;;
+        valgrind/aarch64 | memory/aarch64) version=v0.3.0 arch=arm64 sha256=d6581323af9109242993f4a796a97a3fb9067cc5559ff3b563c4675fb33ae5c6 ;;
         *) return 1 ;;
     esac
 }
