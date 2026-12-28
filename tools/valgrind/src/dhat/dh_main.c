@@ -81,6 +81,8 @@ static Bool  seabed_counting = True;    // in a section, or before the first
 static UInt  seabed_sections_seen = 0;
 static ULong seabed_peak_bytes = 0;     // most bytes live while counting
 static ULong seabed_peak_blocks = 0;
+static ULong seabed_base_bytes = 0;     // bytes live when the section started
+static ULong seabed_peak_growth = 0;    // most bytes live above the base
 static ULong seabed_total_bytes = 0;    // bytes allocated while counting
 static ULong seabed_total_blocks = 0;   // allocations while counting
 
@@ -332,6 +334,11 @@ static void seabed_note_alloc(SizeT szB)
    if (g_curr_bytes > seabed_peak_bytes) {
       seabed_peak_bytes = g_curr_bytes;
       seabed_peak_blocks = g_curr_blocks;
+   }
+   // Below the base when the section has freed more than it allocated.
+   if (g_curr_bytes > seabed_base_bytes
+       && g_curr_bytes - seabed_base_bytes > seabed_peak_growth) {
+      seabed_peak_growth = g_curr_bytes - seabed_base_bytes;
    }
 }
 
@@ -1265,10 +1272,14 @@ static Bool dh_handle_client_request(ThreadId tid, UWord* arg, UWord* ret)
             seabed_total_bytes = 0;
             seabed_peak_bytes = g_curr_bytes;
             seabed_peak_blocks = g_curr_blocks;
+            seabed_peak_growth = 0;
          } else if (g_curr_bytes > seabed_peak_bytes) {
             seabed_peak_bytes = g_curr_bytes;
             seabed_peak_blocks = g_curr_blocks;
          }
+         // Every request starts a section, even inside another one, and growth
+         // is measured from the latest start.
+         seabed_base_bytes = g_curr_bytes;
          seabed_sections_seen++;
          seabed_counting = True;
          *ret = 0;
@@ -1863,6 +1874,7 @@ static void dh_fini(Int exit_status)
    if (clo_seabed_sections && clo_mode == Heap) {
       VG_(umsg)("seabed.peak_bytes=%llu\n", seabed_peak_bytes);
       VG_(umsg)("seabed.peak_blocks=%llu\n", seabed_peak_blocks);
+      VG_(umsg)("seabed.peak_growth_bytes=%llu\n", seabed_peak_growth);
       VG_(umsg)("seabed.allocated_bytes=%llu\n", seabed_total_bytes);
       VG_(umsg)("seabed.allocations=%llu\n", seabed_total_blocks);
       VG_(umsg)("seabed.sections=%u\n", seabed_sections_seen);
