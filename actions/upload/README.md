@@ -1,7 +1,7 @@
 # Seabed upload action
 
 Upload instruction counts from [`seabed-inscount`](../../tools/inscount), estimated cycles from
-[`seabed-valgrind`](../../tools/valgrind), or peak heap bytes and allocations from
+[`seabed-valgrind`](../../tools/valgrind), or peak heap growth and allocations from
 [`seabed-memory`](../../tools/valgrind#peak-memory-and-allocations), to Seabed. Seabed compares
 each pull request with its base on `main`, comments on the pull request, and sets a
 `seabed/<arch>` commit status. Pushes to `main` become the baselines. The
@@ -15,9 +15,10 @@ Write the counts to a JSON file. Use the same benchmark names on every commit.
 ```
 
 Seabed keeps each metric separately and compares a metric only with the same metric. Set `metric`
-to `cycles` for counts from `seabed-valgrind`, or to `memory` or `allocations` for the peak heap
-bytes or allocation counts from `seabed-memory`, either as the input or as a `"metric"` field in the
-file. A job can upload several metrics for the same commit, and the report shows each.
+to `cycles` for counts from `seabed-valgrind`. For counts from `seabed-memory`, set it to `peak` for
+`seabed.peak_growth_bytes`, `memory` for `seabed.peak_bytes`, or `allocations`. Set it either as the
+input or as a `"metric"` field in the file. A job can upload several metrics for the same commit, and
+the report shows each.
 For the sizes of files in bytes, use the [size action](../size), which uploads them as `size`.
 
 ```yaml
@@ -69,6 +70,6 @@ jobs:
 | Input     | Default                       | Description                                              |
 | --------- | ----------------------------- | -------------------------------------------------------- |
 | `results` | required                      | Path to the JSON file.                                   |
-| `metric`  | the file's, or `instructions` | `instructions`, `cycles`, `size`, `memory` or `allocations`. |
+| `metric`  | the file's, or `instructions` | `instructions`, `cycles`, `size`, `peak`, `memory` or `allocations`. |
 | `url`     | `https://oxc-seabed.void.app` | The Seabed app to upload to.                             |
 | `arch`    | detected                      | `amd64` or `arm64`, to override the detection.           |

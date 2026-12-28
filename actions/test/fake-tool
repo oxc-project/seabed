@@ -22,7 +22,8 @@ case "$(basename -- "$0")" in
         echo "seabed.instructions=$((base + 3))" >&2
         ;;
     seabed-memory)
-        echo "seabed.peak_bytes=$((base + 4))" >&2
+        echo "seabed.peak_bytes=$((base + 7))" >&2
+        echo "seabed.peak_growth_bytes=$((base + 4))" >&2
         echo "seabed.allocations=$((base + 5))" >&2
         echo "seabed.allocated_bytes=$((base + 6))" >&2
         ;;

@@ -97,14 +97,14 @@ in `tools`.
 The same `callgrind` feature marks each routine, and each benchmark runs in its own process. Unlike
 inscount, callgrind counts every thread, and includes code in shared libraries such as libc. The
 action uses `seabed-valgrind` from the path when it's there. Otherwise it installs the
-valgrind-v0.2.0 archive and checks its SHA-256.
+valgrind-vTODO archive and checks its SHA-256.
 
 ## Peak memory and allocations
 
 With `memory` in `tools`, each benchmark also runs under
 [`seabed-memory`](../../tools/valgrind#peak-memory-and-allocations), and Seabed stores two more
-metrics: `memory`, the most bytes live on the heap at once during the routine, and `allocations`,
-how many heap blocks the routine allocated.
+metrics: `peak`, the most bytes the live heap rose above its level when the routine started, and
+`allocations`, how many heap blocks the routine allocated.
 
 ```yaml
       - uses: oxc-project/seabed/actions/criterion@<commit-sha>
@@ -113,16 +113,19 @@ how many heap blocks the routine allocated.
           tools: inscount valgrind memory
 ```
 
-- The peak includes every block live while the routine runs, including what setup allocated and
-  kept, such as the inputs and an arena reused across iterations. In test mode criterion2 runs the
-  routine once unmarked before the marked run, so an arena that the routine resets keeps the chunks
-  it grew to, and the marked run allocates few or none: its chunks count towards the peak, not the
-  allocations.
+- The peak leaves out what setup allocated and kept, such as the inputs and an arena reused across
+  iterations, so a change in a small routine shows however large its setup is. It's 0 when the
+  routine allocates nothing, or frees setup's memory and allocates no more than that. In test mode
+  criterion2 runs the routine once unmarked before the marked run, so an arena that the routine
+  resets keeps the chunks it grew to, and the marked run allocates few or none: its chunks count
+  towards neither metric.
+- Earlier versions of the action uploaded a `memory` metric instead of `peak`: the most bytes live
+  at once, setup included. The two aren't comparable, so `peak` starts with its own baselines.
 - The counts cover every thread, and only memory that goes through `malloc` and its relatives.
   Build the benchmarks with the system allocator; a statically linked allocator such as mimalloc
   isn't seen.
 - The action uses `seabed-memory` from the path when it's there. Otherwise it installs the
-  valgrind-v0.2.0 archive, which includes it, and checks the archive's SHA-256.
+  valgrind-vTODO archive, which includes it, and checks the archive's SHA-256.
 
 ## Executable sizes
 
