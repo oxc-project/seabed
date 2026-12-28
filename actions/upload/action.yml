@@ -6,7 +6,7 @@ inputs:
     description: 'Path to a JSON file shaped like {"benchmarks": {"<name>": <count>}}.'
     required: true
   metric:
-    description: What the counts measure, instructions, cycles, size (bytes), memory (peak heap bytes) or allocations. Defaults to the file's "metric", or instructions.
+    description: What the counts measure, instructions, cycles, size (bytes), peak (bytes the heap grew by), memory (peak heap bytes, setup included) or allocations. Defaults to the file's "metric", or instructions.
     default: ""
   url:
     description: The Seabed app to upload to.

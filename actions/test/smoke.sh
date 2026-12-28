@@ -78,9 +78,9 @@ echo "== results"
 # shellcheck source=actions/upload/results.sh
 source "$actions/upload/results.sh"
 table=$'parser/react.js\t11\t12\nlexer/with space.ts\t21\t22'
-[[ $(seabed_results memory 2 <<< "$table" | jq -c .) == \
-    '{"metric":"memory","benchmarks":{"parser/react.js":12,"lexer/with space.ts":22}}' ]] ||
-    fail "seabed_results printed $(seabed_results memory 2 <<< "$table")"
+[[ $(seabed_results peak 2 <<< "$table" | jq -c .) == \
+    '{"metric":"peak","benchmarks":{"parser/react.js":12,"lexer/with space.ts":22}}' ]] ||
+    fail "seabed_results printed $(seabed_results peak 2 <<< "$table")"
 echo "ok: results"
 
 echo "== criterion"
@@ -94,9 +94,12 @@ grep -qxF "inscount: $temp/bin/seabed-inscount" "$temp/log" || fail "count.sh di
 check_saved \
     instructions '{"parser/react.js": 1001, "lexer/with space.ts": 2001}' \
     cycles '{"parser/react.js": 1002, "lexer/with space.ts": 2002}' \
-    memory '{"parser/react.js": 1004, "lexer/with space.ts": 2004}' \
+    peak '{"parser/react.js": 1004, "lexer/with space.ts": 2004}' \
     allocations '{"parser/react.js": 1005, "lexer/with space.ts": 2005}' \
     size "{\"parser\": $bench_bytes}"
+
+grep -qxF "parser/react.js: 1004 bytes of peak growth, 1005 allocations in its routine" "$temp/log" ||
+    { cat -- "$temp/log" >&2; fail "count.sh didn't print the memory tool's counts"; }
 
 echo "== criterion size only"
 # Only `size` neither installs a tool nor runs the executable, which would fail here.
