@@ -76,7 +76,7 @@ The run uses the same reproducibility settings as `seabed-valgrind`, so threads 
 same order on every run, and the counts repeat exactly. DHAT's tracking of every read and write is
 off (`--seabed-accesses=no`, another of Seabed's changes), since the counts don't need it and it
 slows the run several times over. The [criterion action](../../actions/criterion) runs it with
-`tools: memory`, and uploads the peak as the `memory` metric and the allocation count as
+`tools: memory`, and uploads the peak growth as the `peak` metric and the allocation count as
 `allocations`.
 
 ## Measured sections
@@ -131,7 +131,7 @@ archive for the runner, confirm its checksum, and add it to the path:
 - name: Install Seabed valgrind
   shell: bash
   run: |
-    version=v0.2.0
+    version=v0.3.0
     case "$(uname -m)" in
       x86_64) arch=amd64 ;;
       aarch64) arch=arm64 ;;
@@ -158,7 +158,7 @@ archive for the runner, confirm its checksum, and add it to the path:
 ```
 
 Upload the estimates with the [upload action](../../actions/upload) and `metric: cycles`, and
-`seabed-memory`'s counts with `metric: memory` and `metric: allocations`.
+`seabed-memory`'s peak growth with `metric: peak` and allocations with `metric: allocations`.
 
 ## Build on Linux
 

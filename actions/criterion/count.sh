@@ -238,7 +238,7 @@ fi
 
 # Counts every benchmark with each tool. Uploads wait until every tool has counted, so a tool
 # that fails leaves nothing half uploaded.
-# Prints tab-separated counts, one for each of `keys`, with their units, as "9 bytes at peak, 2 allocations".
+# Prints tab-separated counts, one for each of `keys`, with their units, as "9 bytes of peak growth, 2 allocations".
 spell() {
     local values i out=
     read -r -a values <<< "$1"
