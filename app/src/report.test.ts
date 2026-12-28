@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { compare, discountCycles, type Baseline, type Comparison } from "./compare";
+import { METRICS } from "./constants";
 import {
   COMMENT_MARKER,
   FORK_NOTE,
@@ -127,6 +128,17 @@ describe("renderPullComment", () => {
     expect(comment.length).toBeLessThan(65_536);
     expect(comment).not.toContain("<details>");
     expect(comment).toContain("900 more in the [full report]");
+  });
+
+  it("lists fewer changed rows when they alone would be too long", () => {
+    const [amd64, arm64] = many(200, "|").map((archReport) => ({
+      ...archReport,
+      comparisons: METRICS.map((metric) => ({ metric, comparison: only(archReport) })),
+    }));
+    const comment = renderPullComment(123, [amd64, arm64]);
+    expect(comment.length).toBeLessThan(65_536);
+    expect(comment).toMatch(/9\d\d more in the \[full report\]/);
+    expect(comment).toContain("🔴 **+100.00%** (1K → 2K)");
   });
 });
 

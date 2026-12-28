@@ -125,16 +125,20 @@ export function compare(
   return { rows, summary: summarize(rows, baselines.size > 0) };
 }
 
-/** The cycles comparison, without the changes that `CYCLES_NOISE` rules out. */
+/**
+ * The cycles comparison, without the changes that `CYCLES_NOISE` rules out. Each metric finds its
+ * own baseline, so flat instructions only say something about cycles compared with the same commit.
+ */
 export function discountCycles(cycles: Comparison, instructions: Comparison): Comparison {
-  const flat = new Set(
+  const flatSince = new Map(
     instructions.rows
       .filter((row) => row.change !== null && Math.abs(row.change) < FLAT_INSTRUCTIONS)
-      .map((row) => row.benchmark),
+      .map((row) => [row.benchmark, row.base?.sha]),
   );
   const rows = cycles.rows.map((row): Row => {
     const counts = row.status === "regressed" || row.status === "improved";
-    if (!counts || !flat.has(row.benchmark) || Math.abs(row.change ?? 0) > CYCLES_NOISE) return row;
+    const flat = row.base !== null && flatSince.get(row.benchmark) === row.base.sha;
+    if (!counts || !flat || Math.abs(row.change ?? 0) > CYCLES_NOISE) return row;
     return { ...row, status: "unchanged", noise: true };
   });
   rows.sort(compareRows);
