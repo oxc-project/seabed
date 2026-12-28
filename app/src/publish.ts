@@ -33,8 +33,8 @@ export interface ReportMessage {
   settle?: boolean;
 }
 
-/** Pull request runs older than this don't refresh when their baseline arrives. */
-const BASELINE_REFRESH_WINDOW_MS = 14 * 24 * 60 * 60_000;
+/** Pull requests last measured before this don't refresh when their baseline or a newer commit arrives. */
+const REFRESH_WINDOW_MS = 14 * 24 * 60 * 60_000;
 /** How often Seabed checks whether the workflow run behind an upload has finished. */
 const SETTLE_POLL_SECONDS = 30;
 /** GitHub cancels jobs after 6 hours, so a longer wait means Seabed missed the end. */
@@ -61,16 +61,7 @@ export function runUrl(origin: string, run: Pick<Run, "repository" | "sha" | "ar
 }
 
 export function runContext(run: Run, origin: string): RunContext {
-  return {
-    repository: run.repository,
-    arch: run.arch,
-    sha: run.sha,
-    headSha: run.headSha,
-    baseSha: run.baseSha,
-    prNumber: run.prNumber,
-    trusted: run.trusted,
-    url: runUrl(origin, run),
-  };
+  return { ...run, url: runUrl(origin, run) };
 }
 
 export type ReportOutcome = "done" | "retry";
@@ -102,7 +93,7 @@ async function workflowFinished(run: Run): Promise<boolean> {
   const github = gitHubApp();
   if (github === null) return true;
   try {
-    return (await github.workflowRunStatus(run.repository, run.githubRunId)) === "completed";
+    return (await github.workflowRun(run.repository, run.githubRunId)).status === "completed";
   } catch (error) {
     // Without access to the workflow run, report now rather than after the longest wait.
     if (isRefusal(error, [403, 404])) {
@@ -117,7 +108,7 @@ async function workflowFinished(run: Run): Promise<boolean> {
 /** Reports the run and the pull requests whose base it measured, such as stacked pull requests above it. */
 async function enqueueReports(run: Run, now: number): Promise<void> {
   // A fork's run is never a baseline, so no other report depends on it.
-  const dependents = run.trusted ? await pullRunsOnBase(run, now - BASELINE_REFRESH_WINDOW_MS) : [];
+  const dependents = run.trusted ? await pullRunsOnBase(run, now - REFRESH_WINDOW_MS) : [];
   const runIds = [run.id, ...dependents.map((pullRun) => pullRun.id)];
   await Promise.all(runIds.map((runId) => queues.report.send({ runId })));
 }
@@ -177,8 +168,6 @@ async function archReports(
   );
 }
 
-/** Comments whose results are older than this aren't checked for newer commits. */
-const OUTDATED_WINDOW_MS = 14 * 24 * 60 * 60_000;
 /** Each check costs a GitHub request, and D1 and GitHub requests share a Worker's subrequest limit. */
 const MAX_OUTDATED_CHECKS = 100;
 
@@ -190,7 +179,7 @@ const MAX_OUTDATED_CHECKS = 100;
 export async function markOutdatedComments(now = Date.now()): Promise<void> {
   const github = gitHubApp();
   if (github === null) return;
-  for (const pull of await commentedPulls(now - OUTDATED_WINDOW_MS, MAX_OUTDATED_CHECKS)) {
+  for (const pull of await commentedPulls(now - REFRESH_WINDOW_MS, MAX_OUTDATED_CHECKS)) {
     try {
       await markOutdated(github, pull, now);
     } catch (error) {

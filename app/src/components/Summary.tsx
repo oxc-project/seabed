@@ -1,4 +1,5 @@
-import type { Summaries, Summary } from "../compare";
+import type { ReactNode } from "react";
+import type { Status, Summaries, Summary } from "../compare";
 import { METRICS } from "../constants";
 import { METRIC_LABEL } from "../format";
 
@@ -27,44 +28,30 @@ export function SummaryChips({ summaries }: { summaries: Summaries | null }) {
 
 function MetricChips({ summary }: { summary: Summary }) {
   if (!summary.baselineFound) return <span className="muted">No baseline yet</span>;
-  const chips = [
-    { key: "regressed", count: summary.regressed, label: "regressed" },
-    { key: "improved", count: summary.improved, label: "improved" },
-    { key: "new", count: summary.new, label: "new" },
-  ] as const;
-  const shown = chips.filter((chip) => chip.count > 0);
-  if (shown.length === 0) {
-    return (
-      <span className={`chip chip-unchanged`}>
-        <span className="chip-icon" aria-hidden="true">
-          {ICONS.unchanged}
-        </span>
-        No changes
-      </span>
-    );
-  }
+  const chips = (["regressed", "improved", "new"] as const).filter((status) => summary[status] > 0);
+  if (chips.length === 0) return <Chip status="unchanged">No changes</Chip>;
   return (
     <span className="chips">
-      {shown.map((chip) => (
-        <span key={chip.key} className={`chip chip-${chip.key}`}>
-          <span className="chip-icon" aria-hidden="true">
-            {ICONS[chip.key]}
-          </span>
-          {chip.count} {chip.label}
-        </span>
+      {chips.map((status) => (
+        <Chip key={status} status={status}>
+          {summary[status]} {status}
+        </Chip>
       ))}
     </span>
   );
 }
 
-export function StatusLabel({ status }: { status: keyof typeof ICONS }) {
-  const label = status === "not-measured" ? "not measured" : status;
+function Chip({ status, children }: { status: Status; children: ReactNode }) {
   return (
     <span className={`chip chip-${status}`}>
       <span className="chip-icon" aria-hidden="true">
         {ICONS[status]}
       </span>
-      {label}
+      {children}
     </span>
   );
+}
+
+export function StatusLabel({ status }: { status: Status }) {
+  return <Chip status={status}>{status === "not-measured" ? "not measured" : status}</Chip>;
 }

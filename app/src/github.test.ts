@@ -151,7 +151,7 @@ describe("GitHubApp", () => {
       { sha: "b", tree: "tb" },
     ]);
     expect(await app.createComment("oxc-project/oxc", 5, "hello")).toBe(1234);
-    expect(await app.workflowRunStatus("oxc-project/oxc", "123")).toBe("in_progress");
+    expect(await app.workflowRun("oxc-project/oxc", "123")).toMatchObject({ status: "in_progress" });
     expect(await app.commit("oxc-project/oxc", "c".repeat(40))).toEqual({ tree: "tree", parents: ["base", "head"] });
     // Without statuses:write, the status is skipped rather than failing the report.
     expect(await app.setStatus("oxc-project/oxc", "a".repeat(40), status)).toBe(false);

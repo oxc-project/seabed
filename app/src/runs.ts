@@ -1,5 +1,5 @@
 import { forkRuns, measurements, prComments, runs } from "@schema";
-import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql } from "void/db";
+import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql, type SQL } from "void/db";
 import {
   compare,
   discountCycles,
@@ -219,27 +219,16 @@ export async function loadComparison(run: Run, metric: Metric): Promise<Comparis
 /** A comparison for each metric the run measured. */
 export async function loadComparisons(run: Run): Promise<MetricComparison[]> {
   const metrics = await measuredMetrics(run.id);
-  const comparisons = await Promise.all(
-    metrics.map(async (metric) => ({ metric, comparison: await compareMetric(run, metric) })),
-  );
-  const instructions = comparisons.find(({ metric }) => metric === "instructions")?.comparison;
-  if (instructions === undefined) return comparisons;
-  return comparisons.map(({ metric, comparison }) => ({
-    metric,
-    comparison: metric === "cycles" ? discountCycles(comparison, instructions) : comparison,
-  }));
+  return Promise.all(metrics.map(async (metric) => ({ metric, comparison: await loadComparison(run, metric) })));
 }
 
 /** Pull requests with a Seabed comment that a run updated since `since`, most recent first. */
-export async function commentedPulls(
-  since: number,
-  limit: number,
-): Promise<{ repository: string; prNumber: number; commentId: number }[]> {
-  const rows = await db
+export async function commentedPulls(since: number, limit: number) {
+  return db
     .select({
       repository: prComments.repository,
       prNumber: prComments.prNumber,
-      commentId: prComments.commentId,
+      commentId: sql<number>`${prComments.commentId}`,
     })
     .from(prComments)
     .innerJoin(runs, and(eq(runs.repository, prComments.repository), eq(runs.prNumber, prComments.prNumber)))
@@ -247,16 +236,20 @@ export async function commentedPulls(
     .groupBy(prComments.repository, prComments.prNumber)
     .orderBy(desc(max(runs.updatedAt)))
     .limit(limit);
-  return rows.flatMap((row) => (row.commentId === null ? [] : [{ ...row, commentId: row.commentId }]));
+}
+
+/** The IDs of each pull request's most recent run on each architecture, among those that match. */
+function latestPullRunIds(repository: string, matching?: SQL) {
+  return db
+    .select({ id: max(runs.id) })
+    .from(runs)
+    .where(and(eq(runs.repository, repository), isNotNull(runs.prNumber), matching))
+    .groupBy(runs.prNumber, runs.arch);
 }
 
 /** Each architecture's most recent run for a pull request. */
 export async function latestPullRuns(repository: string, prNumber: number): Promise<Run[]> {
-  const latest = db
-    .select({ id: max(runs.id) })
-    .from(runs)
-    .where(and(eq(runs.repository, repository), eq(runs.prNumber, prNumber)))
-    .groupBy(runs.arch);
+  const latest = latestPullRunIds(repository, eq(runs.prNumber, prNumber));
   return db.select().from(runs).where(inArray(runs.id, latest)).orderBy(runs.arch);
 }
 
@@ -267,11 +260,7 @@ function isBaseOf(run: Pick<Run, "sha" | "tree">) {
 
 /** The latest runs of pull requests, updated since `since`, whose base `run` measured. */
 export async function pullRunsOnBase(run: Run, since: number): Promise<Run[]> {
-  const latest = db
-    .select({ id: max(runs.id) })
-    .from(runs)
-    .where(and(eq(runs.repository, run.repository), isNotNull(runs.prNumber), gte(runs.updatedAt, since)))
-    .groupBy(runs.prNumber, runs.arch);
+  const latest = latestPullRunIds(run.repository, gte(runs.updatedAt, since));
   return db
     .select()
     .from(runs)
@@ -319,11 +308,7 @@ export async function recentMainRuns(repository: string, limit: number): Promise
 
 /** The latest run for each pull request and architecture, newest first. */
 export async function recentPullRuns(repository: string, limit: number): Promise<Run[]> {
-  const latest = db
-    .select({ id: max(runs.id) })
-    .from(runs)
-    .where(and(eq(runs.repository, repository), isNotNull(runs.prNumber)))
-    .groupBy(runs.prNumber, runs.arch);
+  const latest = latestPullRunIds(repository);
   return db.select().from(runs).where(inArray(runs.id, latest)).orderBy(desc(runs.updatedAt)).limit(limit);
 }
 
@@ -360,6 +345,10 @@ export async function benchmarkHistory(
   return rows.reverse();
 }
 
+function isComment(repository: string, prNumber: number) {
+  return and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber));
+}
+
 export interface CommentClaim {
   row: { commentId: number | null; claimedAt: number };
   inserted: boolean;
@@ -372,10 +361,7 @@ export async function claimComment(repository: string, prNumber: number, now: nu
     .onConflictDoNothing()
     .returning();
   if (inserted.length > 0) return { row: inserted[0], inserted: true };
-  const [row] = await db
-    .select()
-    .from(prComments)
-    .where(and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber)));
+  const [row] = await db.select().from(prComments).where(isComment(repository, prNumber));
   return { row, inserted: false };
 }
 
@@ -389,23 +375,13 @@ export async function takeOverComment(
   const updated = await db
     .update(prComments)
     .set({ claimedAt: now })
-    .where(
-      and(
-        eq(prComments.repository, repository),
-        eq(prComments.prNumber, prNumber),
-        isNull(prComments.commentId),
-        eq(prComments.claimedAt, staleClaimedAt),
-      ),
-    )
+    .where(and(isComment(repository, prNumber), isNull(prComments.commentId), eq(prComments.claimedAt, staleClaimedAt)))
     .returning();
   return updated.length > 0;
 }
 
 export async function setCommentId(repository: string, prNumber: number, commentId: number): Promise<void> {
-  await db
-    .update(prComments)
-    .set({ commentId })
-    .where(and(eq(prComments.repository, repository), eq(prComments.prNumber, prNumber)));
+  await db.update(prComments).set({ commentId }).where(isComment(repository, prNumber));
 }
 
 /** The last `limit` pushes to main on one architecture, oldest first, with each benchmark's trend. */

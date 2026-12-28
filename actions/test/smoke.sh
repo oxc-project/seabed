@@ -75,8 +75,8 @@ check_saved() {
 
 echo "== results"
 # The criterion and size actions write every results file with seabed_results.
-# shellcheck source=actions/upload/results.sh
-source "$actions/upload/results.sh"
+# shellcheck source=actions/upload/lib.sh
+source "$actions/upload/lib.sh"
 table=$'parser/react.js\t11\t12\nlexer/with space.ts\t21\t22'
 [[ $(seabed_results peak 2 <<< "$table" | jq -c .) == \
     '{"metric":"peak","benchmarks":{"parser/react.js":12,"lexer/with space.ts":22}}' ]] ||

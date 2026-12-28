@@ -1,7 +1,6 @@
 import { logger } from "void/log";
 import { summariesOf, type Summary } from "./compare";
-import type { Metric } from "./constants";
-import { MAX_ANCESTORS } from "./constants";
+import { MAX_ANCESTORS, type Metric } from "./constants";
 import type { UploadIdentity } from "./oidc";
 import { gitHubApp, runContext, runUrl, scheduleReports } from "./publish";
 import { renderRunReport } from "./report";
@@ -91,11 +90,10 @@ export async function acceptUpload(input: {
   await saveSummaries(run.id, summariesOf(comparisons));
   await scheduleReports(run, now);
   const uploaded = comparisons.filter(({ metric }) => metric === body.metric);
-  const [{ comparison }] = uploaded;
   return {
     url: runUrl(origin, run),
     metric: body.metric,
-    summary: comparison.summary,
+    summary: uploaded[0].comparison.summary,
     markdown: renderRunReport({ run: runContext(run, origin), comparisons: uploaded }),
   };
 }

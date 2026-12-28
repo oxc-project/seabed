@@ -95,17 +95,18 @@ export function pickBaselines(candidates: Iterable<BaselineCandidate>): Map<stri
   return baselines;
 }
 
-export function classify(change: number, threshold = THRESHOLD): Status {
-  if (change > threshold) return "regressed";
-  if (change < -threshold) return "improved";
+export function classify(change: number): Status {
+  if (change > THRESHOLD) return "regressed";
+  if (change < -THRESHOLD) return "improved";
   return "unchanged";
 }
 
-export function compare(
-  head: ReadonlyMap<string, number>,
-  baselines: ReadonlyMap<string, Baseline>,
-  threshold = THRESHOLD,
-): Comparison {
+/** Whether a benchmark was measured in both and its change counts. */
+export function isChanged(row: Row | undefined): boolean {
+  return row?.status === "regressed" || row?.status === "improved";
+}
+
+export function compare(head: ReadonlyMap<string, number>, baselines: ReadonlyMap<string, Baseline>): Comparison {
   const rows: Row[] = [];
   for (const [benchmark, value] of head) {
     const base = baselines.get(benchmark) ?? null;
@@ -114,7 +115,7 @@ export function compare(
       continue;
     }
     const change = relativeChange(value, base.value);
-    rows.push({ benchmark, head: value, base, change, status: classify(change, threshold) });
+    rows.push({ benchmark, head: value, base, change, status: classify(change) });
   }
   for (const [benchmark, base] of baselines) {
     if (!head.has(benchmark)) {
@@ -136,9 +137,8 @@ export function discountCycles(cycles: Comparison, instructions: Comparison): Co
       .map((row) => [row.benchmark, row.base?.sha]),
   );
   const rows = cycles.rows.map((row): Row => {
-    const counts = row.status === "regressed" || row.status === "improved";
     const flat = row.base !== null && flatSince.get(row.benchmark) === row.base.sha;
-    if (!counts || !flat || Math.abs(row.change ?? 0) > CYCLES_NOISE) return row;
+    if (!isChanged(row) || !flat || Math.abs(row.change ?? 0) > CYCLES_NOISE) return row;
     return { ...row, status: "unchanged", noise: true };
   });
   rows.sort(compareRows);
@@ -151,7 +151,7 @@ function compareRows(a: Row, b: Row): number {
   const magnitudeA = Math.abs(a.change ?? 0);
   const magnitudeB = Math.abs(b.change ?? 0);
   if (magnitudeA !== magnitudeB) return magnitudeB > magnitudeA ? 1 : -1;
-  return a.benchmark < b.benchmark ? -1 : a.benchmark > b.benchmark ? 1 : 0;
+  return a.benchmark < b.benchmark ? -1 : 1;
 }
 
 function summarize(rows: readonly Row[], baselineFound: boolean): Summary {

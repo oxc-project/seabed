@@ -9,13 +9,14 @@ temp=${RUNNER_TEMP:?run this step in GitHub Actions}
 unset SEABED_METRIC SEABED_FORK_DIR
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=actions/upload/lib.sh
+source "$here/../upload/lib.sh"
 results="$temp/seabed-size.json"
 sizes=$(mktemp)
 trap 'rm -f -- "$sizes"' EXIT
 
 if ! cd -- "$directory"; then
-    echo "::error::working-directory $directory doesn't exist." >&2
-    exit 1
+    seabed_fail "working-directory $directory doesn't exist."
 fi
 # A pattern that matches nothing expands to nothing, and `**` matches any number of directories
 # (bash 4 and later; GitHub's runners all have it).
@@ -32,17 +33,14 @@ trim() {
 measure() {
     local name=$1 path=$2 bytes
     if [[ $name == *$'\t'* ]]; then
-        echo "::error::'$name' contains a tab." >&2
-        exit 1
+        seabed_fail "'$name' contains a tab."
     fi
     if [[ ! -f $path ]]; then
-        echo "::error::$path isn't a file." >&2
-        exit 1
+        seabed_fail "$path isn't a file."
     fi
     bytes=$(wc -c < "$path" | tr -d '[:space:]')
     if [[ ! $bytes =~ ^[1-9][0-9]*$ ]]; then
-        echo "::error::$path is empty." >&2
-        exit 1
+        seabed_fail "$path is empty."
     fi
     echo "$name: $bytes bytes"
     printf '%s\t%s\n' "$name" "$bytes" >> "$sizes"
@@ -57,8 +55,7 @@ while IFS= read -r line; do
     if [[ $line == *=* ]]; then
         name=$(trim "${line%%=*}") path=$(trim "${line#*=}")
         if [[ -z $name || -z $path ]]; then
-            echo "::error::'$line' needs a name and a path, as name=path." >&2
-            exit 1
+            seabed_fail "'$line' needs a name and a path, as name=path."
         fi
         measure "$name" "$path"
         continue
@@ -77,23 +74,18 @@ while IFS= read -r line; do
         measure "${path#./}" "$path"
     done
     if ((matched == 0)); then
-        echo "::error::$line matches no files in $directory." >&2
-        exit 1
+        seabed_fail "$line matches no files in $directory."
     fi
 done <<< "$files"
 
 if [[ ! -s $sizes ]]; then
-    echo "::error::files lists no files." >&2
-    exit 1
+    seabed_fail "files lists no files."
 fi
 duplicates=$(cut -f1 -- "$sizes" | sort | uniq -d)
 if [[ -n $duplicates ]]; then
-    echo "::error::Names listed more than once: $(paste -sd, - <<< "$duplicates")" >&2
-    exit 1
+    seabed_fail "Names listed more than once: $(paste -sd, - <<< "$duplicates")"
 fi
 
-# shellcheck source=actions/upload/results.sh
-source "$here/../upload/results.sh"
 seabed_results size 1 < "$sizes" > "$results"
 
 SEABED_RESULTS=$results SEABED_METRIC=size bash "$here/../upload/upload.sh"

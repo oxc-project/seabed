@@ -165,7 +165,7 @@ export class GitHubApp {
     const commits = await this.request<{ sha: string; commit: { tree: { sha: string } } }[]>(
       repository,
       "GET",
-      `/repos/${repository}/commits?sha=${sha}&per_page=${count}`,
+      `/commits?sha=${sha}&per_page=${count}`,
     );
     return commits.map((commit) => ({ sha: commit.sha, tree: commit.commit.tree.sha }));
   }
@@ -175,22 +175,17 @@ export class GitHubApp {
     const commit = await this.request<{ tree: { sha: string }; parents: { sha: string }[] }>(
       repository,
       "GET",
-      `/repos/${repository}/git/commits/${sha}`,
+      `/git/commits/${sha}`,
     );
     return { tree: commit.tree.sha, parents: commit.parents.map((parent) => parent.sha) };
   }
 
-  /** The status of a workflow run's latest attempt, such as "in_progress" or "completed". */
-  async workflowRunStatus(repository: string, runId: string): Promise<string> {
-    return (await this.workflowRun(repository, runId)).status;
-  }
-
   async workflowRun(repository: string, runId: string): Promise<WorkflowRun> {
-    return this.request<WorkflowRun>(repository, "GET", `/repos/${repository}/actions/runs/${runId}`);
+    return this.request<WorkflowRun>(repository, "GET", `/actions/runs/${runId}`);
   }
 
   async pullRequest(repository: string, number: number): Promise<PullRequest> {
-    return this.request<PullRequest>(repository, "GET", `/repos/${repository}/pulls/${number}`);
+    return this.request<PullRequest>(repository, "GET", `/pulls/${number}`);
   }
 
   /** The run's artifacts, at most the first 100. */
@@ -198,7 +193,7 @@ export class GitHubApp {
     const page = await this.request<{ artifacts: Artifact[] }>(
       repository,
       "GET",
-      `/repos/${repository}/actions/runs/${runId}/artifacts?per_page=100`,
+      `/actions/runs/${runId}/artifacts?per_page=100`,
     );
     return page.artifacts;
   }
@@ -208,7 +203,7 @@ export class GitHubApp {
    * Authorization header. Fails when the archive is larger than `maxBytes`.
    */
   async downloadArtifact(repository: string, artifactId: number, maxBytes: number): Promise<Uint8Array> {
-    const { token } = await this.installationToken(repository);
+    const { token } = await this.repositoryToken(repository);
     const path = `/repos/${repository}/actions/artifacts/${artifactId}/zip`;
     const redirect = await this.fetchImpl(`${this.apiUrl()}${path}`, {
       method: "GET",
@@ -230,28 +225,19 @@ export class GitHubApp {
   }
 
   async createComment(repository: string, issue: number, body: string): Promise<number> {
-    const comment = await this.request<{ id: number }>(
-      repository,
-      "POST",
-      `/repos/${repository}/issues/${issue}/comments`,
-      {
-        body,
-      },
-    );
+    const comment = await this.request<{ id: number }>(repository, "POST", `/issues/${issue}/comments`, {
+      body,
+    });
     return comment.id;
   }
 
   async commentBody(repository: string, commentId: number): Promise<string> {
-    const comment = await this.request<{ body?: string | null }>(
-      repository,
-      "GET",
-      `/repos/${repository}/issues/comments/${commentId}`,
-    );
+    const comment = await this.request<{ body?: string | null }>(repository, "GET", `/issues/comments/${commentId}`);
     return comment.body ?? "";
   }
 
   async updateComment(repository: string, commentId: number, body: string): Promise<void> {
-    await this.request(repository, "PATCH", `/repos/${repository}/issues/comments/${commentId}`, { body });
+    await this.request(repository, "PATCH", `/issues/comments/${commentId}`, { body });
   }
 
   /** The newest comment on the issue whose body starts with `marker`, among its first 1000 comments. */
@@ -261,7 +247,7 @@ export class GitHubApp {
       const comments = await this.request<{ id: number; body?: string | null }[]>(
         repository,
         "GET",
-        `/repos/${repository}/issues/${issue}/comments?per_page=100&page=${page}`,
+        `/issues/${issue}/comments?per_page=100&page=${page}`,
       );
       for (const comment of comments) if (comment.body?.startsWith(marker)) found = comment.id;
       if (comments.length < 100) break;
@@ -275,9 +261,9 @@ export class GitHubApp {
     sha: string,
     status: { state: string; context: string; description: string; target_url: string },
   ): Promise<boolean> {
-    const { permissions } = await this.installationToken(repository);
+    const { permissions } = await this.repositoryToken(repository);
     if (permissions.statuses !== "write") return false;
-    await this.request(repository, "POST", `/repos/${repository}/statuses/${sha}`, {
+    await this.request(repository, "POST", `/statuses/${sha}`, {
       ...status,
       description: status.description.slice(0, 140),
     });
@@ -289,7 +275,7 @@ export class GitHubApp {
    * "Members: read" organization permission; fails when the app lacks it.
    */
   async isOrgMember(org: string, login: string): Promise<boolean> {
-    const token = await this.orgMembersToken(org);
+    const { token } = await this.installationToken(`/orgs/${org}`, () => ({ permissions: { members: "read" } }));
     try {
       await this.call("GET", `/orgs/${org}/members/${encodeURIComponent(login)}`, `token ${token}`);
       return true;
@@ -299,30 +285,10 @@ export class GitHubApp {
     }
   }
 
-  private async orgMembersToken(org: string): Promise<string> {
-    const key = `org:${org}`;
-    const cached = this.freshToken(key);
-    if (cached) return cached.token;
-
-    const jwt = `Bearer ${await this.appJwt()}`;
-    const installation = await this.call<{ id: number }>("GET", `/orgs/${org}/installation`, jwt);
-    const created = await this.call<{ token: string; expires_at: string }>(
-      "POST",
-      `/app/installations/${installation.id}/access_tokens`,
-      jwt,
-      { permissions: { members: "read" } },
-    );
-    this.tokens.set(key, {
-      token: created.token,
-      expiresAt: Date.parse(created.expires_at),
-      permissions: { members: "read" },
-    });
-    return created.token;
-  }
-
+  /** `path` is relative to the repository. */
   private async request<T = unknown>(repository: string, method: string, path: string, body?: unknown): Promise<T> {
-    const { token } = await this.installationToken(repository);
-    return this.call<T>(method, path, `token ${token}`, body);
+    const { token } = await this.repositoryToken(repository);
+    return this.call<T>(method, `/repos/${repository}${path}`, `token ${token}`, body);
   }
 
   private apiUrl(): string {
@@ -358,42 +324,46 @@ export class GitHubApp {
     return (response.status === 204 ? undefined : await response.json()) as T;
   }
 
+  private repositoryToken(repository: string): Promise<CachedToken> {
+    return this.installationToken(`/repos/${repository}`, (granted) => ({
+      repositories: [repository.slice(repository.indexOf("/") + 1)],
+      permissions: tokenPermissions(granted),
+    }));
+  }
+
   /**
-   * Looks the installation up again with each new token (hourly), so permission changes apply
+   * A token for the app's installation on `account`, the API path of a repository or organization,
+   * limited to what `scope` picks from the granted permissions. Reused until five minutes before it
+   * expires. Each new token (hourly) looks the installation up again, so permission changes apply
    * without a redeploy.
    */
-  private async installationToken(repository: string): Promise<CachedToken> {
-    const cached = this.freshToken(repository);
-    if (cached) return cached;
+  private async installationToken(
+    account: string,
+    scope: (granted: Permissions) => { repositories?: string[]; permissions: Permissions },
+  ): Promise<CachedToken> {
+    const cached = this.tokens.get(account);
+    if (cached && cached.expiresAt - this.now() > 5 * 60_000) return cached;
 
     const jwt = `Bearer ${await this.appJwt()}`;
     const installation = await this.call<{ id: number; permissions: Permissions }>(
       "GET",
-      `/repos/${repository}/installation`,
+      `${account}/installation`,
       jwt,
     );
+    const wanted = scope(installation.permissions);
     const created = await this.call<{ token: string; expires_at: string; permissions?: Permissions }>(
       "POST",
       `/app/installations/${installation.id}/access_tokens`,
       jwt,
-      {
-        repositories: [repository.slice(repository.indexOf("/") + 1)],
-        permissions: tokenPermissions(installation.permissions),
-      },
+      wanted,
     );
     const token = {
       token: created.token,
       expiresAt: Date.parse(created.expires_at),
-      permissions: created.permissions ?? tokenPermissions(installation.permissions),
+      permissions: created.permissions ?? wanted.permissions,
     };
-    this.tokens.set(repository, token);
+    this.tokens.set(account, token);
     return token;
-  }
-
-  /** A cached token with more than five minutes left. */
-  private freshToken(key: string): CachedToken | undefined {
-    const cached = this.tokens.get(key);
-    return cached && cached.expiresAt - this.now() > 5 * 60_000 ? cached : undefined;
   }
 
   private async appJwt(): Promise<string> {

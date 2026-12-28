@@ -1,8 +1,9 @@
 import { Link } from "@void/react";
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { routeUrl } from "void/routes";
 import { ARCHES, METRICS, type Arch, type Metric } from "../../../../src/constants";
 import { SummaryChips } from "../../../../src/components/Summary";
+import { Tabs } from "../../../../src/components/Tabs";
 import { TrendCard } from "../../../../src/components/TrendCard";
 import { formatTime } from "../../../../src/components/time";
 import { METRIC_LABEL, METRIC_NOUN, plural, shortSha } from "../../../../src/format";
@@ -81,13 +82,13 @@ function Trends({ owner, repo, arch, metric, commits, trends }: Props) {
     <>
       <h2>Benchmarks on main</h2>
       <div className="trend-controls">
-        <TrendTabs
+        <Tabs
           label="Architecture"
           options={ARCHES}
           current={arch}
           href={(candidate) => trendUrl(owner, repo, candidate, metric)}
         />
-        <TrendTabs
+        <Tabs
           label="Metric"
           options={METRICS}
           current={metric}
@@ -142,30 +143,6 @@ function TrendRange({ commits }: { commits: readonly TrendCommit[] }) {
     <>
       {plural(commits.length, "commit")} from {from} to {to}.
     </>
-  );
-}
-
-function TrendTabs<T extends string>({
-  label,
-  options,
-  current,
-  href,
-  text = (option) => option,
-}: {
-  label: string;
-  options: readonly T[];
-  current: T;
-  href: (option: T) => ComponentProps<typeof Link>["href"];
-  text?: (option: T) => string;
-}) {
-  return (
-    <nav className="tabs" aria-label={label}>
-      {options.map((option) => (
-        <Link key={option} className="tab" aria-current={option === current ? "page" : undefined} href={href(option)}>
-          {text(option)}
-        </Link>
-      ))}
-    </nav>
   );
 }
 
