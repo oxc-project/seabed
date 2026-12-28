@@ -26,9 +26,9 @@ compares each pull request with its base, and reports the result on the pull req
    with the previous release. Pull requests never fall back: their baseline is their base.
 4. A change beyond 1% (`THRESHOLD` in `src/compare.ts`) counts as a regression or improvement.
    Estimated cycles shift with memory layout, so when a benchmark's instructions move by less than
-   0.1% (`FLAT_INSTRUCTIONS`), its cycles only count beyond 5% (`CYCLES_NOISE`). Reports say how
-   many moved. Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
-   listed as not measured.
+   0.1% (`FLAT_INSTRUCTIONS`) since the same baseline, its cycles only count beyond 5%
+   (`CYCLES_NOISE`). Reports say how many moved. Benchmarks without a baseline are new. Benchmarks
+   in the baseline that this run didn't upload are listed as not measured.
 5. Each upload refreshes the run's summary right away. The report waits until the workflow run that
    uploaded it finishes: a queue consumer (`queues/report.ts`) checks the run's status every 30
    seconds. Then it updates one comment on the pull request and sets a `seabed/<arch>` status on

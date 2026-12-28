@@ -17,6 +17,8 @@ export const COMMENT_MARKER = "<!-- seabed-report -->";
 /** GitHub rejects comment bodies over 65,536 characters. */
 const MAX_COMMENT_LENGTH = 60_000;
 const MAX_CHANGED_ROWS = 100;
+/** How many changed rows to try, in turn, while a comment is too long. */
+const COMPACT_ROWS = [MAX_CHANGED_ROWS, 50, 25, 10];
 const MAX_DETAIL_ROWS = 50;
 const MAX_INLINE_FILES = 5;
 
@@ -106,7 +108,7 @@ export function renderRunReport(report: ArchReport): string {
     "",
     ...forkNote([report]),
     ...noiseNote([report]),
-    renderBody([report], false),
+    renderBody([report]),
   ].join("\n");
 }
 
@@ -115,15 +117,19 @@ export function renderRunReport(report: ArchReport): string {
  * pull request's latest commit when it has no results yet.
  */
 export function renderPullComment(prNumber: number, reports: readonly ArchReport[], newerSha?: string): string {
-  const full = pullComment(prNumber, reports, newerSha, false);
-  return full.length <= MAX_COMMENT_LENGTH ? full : pullComment(prNumber, reports, newerSha, true);
+  let comment = pullComment(prNumber, reports, newerSha);
+  for (const maxChanged of COMPACT_ROWS) {
+    if (comment.length <= MAX_COMMENT_LENGTH) break;
+    comment = pullComment(prNumber, reports, newerSha, maxChanged);
+  }
+  return comment;
 }
 
 function pullComment(
   prNumber: number,
   reports: readonly ArchReport[],
   newerSha: string | undefined,
-  compact: boolean,
+  maxChanged?: number,
 ): string {
   return [
     COMMENT_MARKER,
@@ -134,7 +140,7 @@ function pullComment(
     ...(newerSha === undefined || reports.length === 0 ? [] : [outdatedNote(reports[0].run.repository, newerSha), ""]),
     ...forkNote(reports),
     ...noiseNote(reports),
-    renderBody(reports, compact),
+    renderBody(reports, maxChanged),
   ].join("\n");
 }
 
@@ -203,7 +209,8 @@ interface Line {
   cells: (Row | undefined)[];
 }
 
-function renderBody(reports: readonly ArchReport[], compact: boolean): string {
+/** With `maxChanged`, a shorter body: at most that many changed rows, and nothing collapsed. */
+function renderBody(reports: readonly ArchReport[], maxChanged?: number): string {
   const columns = columnsOf(reports);
   const url = reports[0]?.run.url ?? "";
   const out: string[] = [...hardBreaks([...measuredLines(reports), baselineLine(reports)]), ""];
@@ -214,16 +221,21 @@ function renderBody(reports: readonly ArchReport[], compact: boolean): string {
       "Benchmark",
       columns.filter((column) => !isSize(column)),
       url,
-      compact,
+      maxChanged,
     ),
   );
-  out.push(...section("File", columns.filter(isSize), url, compact));
+  out.push(...section("File", columns.filter(isSize), url, maxChanged));
   out.push(fullReportLinks(columns), "");
   return out.join("\n");
 }
 
 /** What changed in a table, then everything else collapsed below it. */
-function section(heading: "Benchmark" | "File", columns: readonly Column[], url: string, compact: boolean): string[] {
+function section(
+  heading: "Benchmark" | "File",
+  columns: readonly Column[],
+  url: string,
+  maxChanged?: number,
+): string[] {
   if (columns.length === 0) return [];
   const lines = linesOf(columns);
   // With a single column there's room for the counts themselves.
@@ -234,8 +246,8 @@ function section(heading: "Benchmark" | "File", columns: readonly Column[], url:
   }
   const changed = lines.filter((line) => line.cells.some((cell) => cell !== undefined && isChanged(cell)));
   const others = lines.filter((line) => !changed.includes(line));
-  const out = [...table(layout, changed, MAX_CHANGED_ROWS, true), ""];
-  if (compact || others.length === 0) return out;
+  const out = [...table(layout, changed, maxChanged ?? MAX_CHANGED_ROWS, true), ""];
+  if (maxChanged !== undefined || others.length === 0) return out;
   // Rows of zeros say nothing, so they're only counted.
   const moved = others.filter((line) => !line.cells.every(isIdentical));
   const identical = others.length - moved.length;

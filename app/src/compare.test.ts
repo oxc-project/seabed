@@ -54,12 +54,14 @@ describe("discountCycles", () => {
     expect(summary).toMatchObject({ regressed: 0, unchanged: 1, noise: 1, baselineFound: true });
   });
 
-  it("still counts large ones, and any with moving or missing instructions", () => {
+  it("still counts large ones, and any whose instructions moved, are missing or have another baseline", () => {
     const flat = compared({ parser: 1000 }, { parser: 1000 });
     expect(discountCycles(cycles(1000 * (1 + CYCLES_NOISE) + 1), flat).summary.regressed).toBe(1);
     expect(discountCycles(cycles(1040), compared({ parser: 1002 }, { parser: 1000 })).summary.regressed).toBe(1);
     expect(discountCycles(cycles(1040), compared({ parser: 1000 }, {})).summary.regressed).toBe(1);
     expect(discountCycles(cycles(1040), compared({}, {})).summary.regressed).toBe(1);
+    const older = compare(new Map([["parser", 1040]]), baselines({ parser: 1000 }, SHA_B, 2));
+    expect(discountCycles(older, flat).summary.regressed).toBe(1);
     expect(discountCycles(cycles(1005), flat).summary.noise).toBeUndefined();
   });
 });
