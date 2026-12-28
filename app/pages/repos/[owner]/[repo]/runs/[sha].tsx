@@ -149,6 +149,8 @@ export default function RunPage({
       </section>
       <p className="muted" style={{ fontSize: 13, margin: "-8px 0 16px" }}>
         {run.arch} {METRIC_NOUN[metric]}. Changes beyond {threshold * 100}% count as regressions or improvements.
+        {(summary.noise ?? 0) > 0 &&
+          ` ${plural(summary.noise ?? 0, "benchmark")} moved further without executing different instructions. That's usually memory layout, so it counts as unchanged.`}
       </p>
 
       <div className="tabs" role="group" aria-label="Filter benchmarks">
@@ -201,6 +203,7 @@ export default function RunPage({
                     </td>
                     <td>
                       <StatusLabel status={row.status} />
+                      {row.noise && <span className="muted"> (noise)</span>}
                     </td>
                     <td className="num">
                       {row.base === null ? "" : formatCount(row.base.value)}

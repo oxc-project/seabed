@@ -1,11 +1,12 @@
 import { METRICS, type Arch, type Metric } from "./constants";
-import { THRESHOLD, type Comparison, type MetricComparison, type Row, type Summary } from "./compare";
+import { CYCLES_NOISE, THRESHOLD, type Comparison, type MetricComparison, type Row, type Summary } from "./compare";
 import {
   METRIC_LABEL,
   METRIC_NOUN,
   formatChange,
   formatCount,
   formatList,
+  formatStep,
   formatValue,
   plural,
   shortSha,
@@ -17,6 +18,7 @@ export const COMMENT_MARKER = "<!-- seabed-report -->";
 const MAX_COMMENT_LENGTH = 60_000;
 const MAX_CHANGED_ROWS = 100;
 const MAX_DETAIL_ROWS = 50;
+const MAX_INLINE_FILES = 5;
 
 export interface RunContext {
   repository: string;
@@ -54,24 +56,21 @@ export function headline(reports: readonly ArchReport[], prNumber: number | null
   if (!reports.some((report) => report.comparisons.some((entry) => entry.comparison.summary.baselineFound))) {
     return "No baseline yet: Seabed has no results for the base commit or its recent ancestors.";
   }
-  const regressed = distinctBenchmarks(reports, "regressed");
-  const improved = distinctBenchmarks(reports, "improved");
-  const threshold = formatThreshold();
+  const regressed = changedBenchmarks(reports, "regressed");
+  const improved = changedBenchmarks(reports, "improved");
+  const noise = noisyBenchmarks(reports);
+  const quiet = `by more than ${formatThreshold()}${noise > 0 ? ", apart from noise in estimated cycles" : ""}.`;
   if (prNumber !== null) {
     const subject = `Merging #${prNumber} will`;
-    if (regressed > 0 && improved > 0) {
-      return `${subject} regress ${plural(regressed, "benchmark")} and improve ${improved}.`;
-    }
-    if (regressed > 0) return `${subject} regress ${plural(regressed, "benchmark")}.`;
-    if (improved > 0) return `${subject} improve ${plural(improved, "benchmark")}.`;
-    return `${subject} not change any benchmark by more than ${threshold}.`;
+    if (regressed !== null && improved !== null) return `${subject} regress ${regressed} and improve ${improved}.`;
+    if (regressed !== null) return `${subject} regress ${regressed}.`;
+    if (improved !== null) return `${subject} improve ${improved}.`;
+    return `${subject} not change any benchmark ${quiet}`;
   }
-  if (regressed > 0 && improved > 0) {
-    return `Regressed ${plural(regressed, "benchmark")} and improved ${improved}.`;
-  }
-  if (regressed > 0) return `Regressed ${plural(regressed, "benchmark")}.`;
-  if (improved > 0) return `Improved ${plural(improved, "benchmark")}.`;
-  return `No benchmark changed by more than ${threshold}.`;
+  if (regressed !== null && improved !== null) return `Regressed ${regressed} and improved ${improved}.`;
+  if (regressed !== null) return `Regressed ${regressed}.`;
+  if (improved !== null) return `Improved ${improved}.`;
+  return `No benchmark changed ${quiet}`;
 }
 
 export const FORK_NOTE =
@@ -80,6 +79,21 @@ export const FORK_NOTE =
 /** The note for reports that include a fork's run, as lines to insert. */
 function forkNote(reports: readonly ArchReport[]): string[] {
   return reports.some((report) => report.run.trusted === false) ? [FORK_NOTE, ""] : [];
+}
+
+/** Explains cycles that moved without counting, as lines to insert. */
+function noiseNote(reports: readonly ArchReport[]): string[] {
+  const noise = noisyBenchmarks(reports);
+  if (noise === 0) return [];
+  return [
+    `> Estimated cycles moved by ${formatThreshold()} to ${CYCLES_NOISE * 100}% on ${plural(noise, "benchmark")} whose instructions didn't change. That's usually memory layout, so it doesn't count.`,
+    "",
+  ];
+}
+
+/** The note on a comment whose pull request has a newer commit than the one it measured. */
+export function outdatedNote(repository: string, headSha: string): string {
+  return `> **Outdated:** Seabed has no results for the latest commit, [\`${shortSha(headSha)}\`](https://github.com/${repository}/commit/${headSha}). Its benchmarks may still be running, be waiting for approval, or not have been triggered.`;
 }
 
 /** The report for a single upload, used in the API response and the job summary. */
@@ -91,24 +105,35 @@ export function renderRunReport(report: ArchReport): string {
     `**${headline([report], report.run.prNumber)}**`,
     "",
     ...forkNote([report]),
+    ...noiseNote([report]),
     renderBody([report], false),
   ].join("\n");
 }
 
-/** One sticky comment per pull request, with every architecture and metric in one table. */
-export function renderPullComment(prNumber: number, reports: readonly ArchReport[]): string {
-  const full = pullComment(prNumber, reports, false);
-  return full.length <= MAX_COMMENT_LENGTH ? full : pullComment(prNumber, reports, true);
+/**
+ * One sticky comment per pull request, with every architecture and metric. `newerSha` names the
+ * pull request's latest commit when it has no results yet.
+ */
+export function renderPullComment(prNumber: number, reports: readonly ArchReport[], newerSha?: string): string {
+  const full = pullComment(prNumber, reports, newerSha, false);
+  return full.length <= MAX_COMMENT_LENGTH ? full : pullComment(prNumber, reports, newerSha, true);
 }
 
-function pullComment(prNumber: number, reports: readonly ArchReport[], compact: boolean): string {
+function pullComment(
+  prNumber: number,
+  reports: readonly ArchReport[],
+  newerSha: string | undefined,
+  compact: boolean,
+): string {
   return [
     COMMENT_MARKER,
     `## ${title(reports)}`,
     "",
     `**${headline(reports, prNumber)}**`,
     "",
+    ...(newerSha === undefined || reports.length === 0 ? [] : [outdatedNote(reports[0].run.repository, newerSha), ""]),
     ...forkNote(reports),
+    ...noiseNote(reports),
     renderBody(reports, compact),
   ].join("\n");
 }
@@ -133,18 +158,26 @@ export function commitStatus(entries: readonly { metric: Metric; summary: Summar
     const counts = changeCounts(summary);
     return counts.length > 0 ? [`${metric}: ${counts.join(", ")}`] : [];
   });
-  return { state, description: changed.length > 0 ? changed.join("; ") : `No changes over ${formatThreshold()}` };
+  return {
+    state,
+    description: changed.length > 0 ? changed.join("; ") : quietStatus(entries.map((entry) => entry.summary)),
+  };
 }
 
 function summaryStatus(summary: Summary): CommitStatus {
   if (!summary.baselineFound) return { state: "success", description: "No baseline yet" };
   const parts = changeCounts(summary);
-  if (parts.length === 0) parts.push(`No changes over ${formatThreshold()}`);
+  if (parts.length === 0) parts.push(quietStatus([summary]));
   if (summary.geomeanChange !== null) parts.push(`geomean ${formatChange(summary.geomeanChange)}`);
   return {
     state: summary.regressed > 0 ? "failure" : "success",
     description: parts.join(", "),
   };
+}
+
+function quietStatus(summaries: readonly Summary[]): string {
+  const noisy = summaries.some((summary) => (summary.noise ?? 0) > 0);
+  return `No changes over ${formatThreshold()}${noisy ? " beyond noise" : ""}`;
 }
 
 /** "1 regressed" and "2 improved", for those that happened. */
@@ -172,21 +205,51 @@ interface Line {
 
 function renderBody(reports: readonly ArchReport[], compact: boolean): string {
   const columns = columnsOf(reports);
-  const lines = linesOf(columns);
-  const changed = lines.filter((line) => line.cells.some((cell) => cell !== undefined && isChanged(cell)));
-  const others = lines.filter((line) => !changed.includes(line));
-  // With a single column there's room for the counts themselves.
-  const detailed = columns.length === 1;
   const url = reports[0]?.run.url ?? "";
-
   const out: string[] = [...hardBreaks([...measuredLines(reports), baselineLine(reports)]), ""];
-  out.push(...table(columns, changed, MAX_CHANGED_ROWS, url, detailed, true), "");
-  if (!compact && others.length > 0) {
-    out.push(`<details><summary>${othersLabel(others)}</summary>`, "");
-    out.push(...table(columns, others, MAX_DETAIL_ROWS, url, detailed, false), "", "</details>", "");
-  }
+  // Sizes are of files, not benchmarks, so sharing a table would leave most of its cells empty.
+  const isSize = (column: Column) => column.metric === "size";
+  out.push(
+    ...section(
+      "Benchmark",
+      columns.filter((column) => !isSize(column)),
+      url,
+      compact,
+    ),
+  );
+  out.push(...section("File", columns.filter(isSize), url, compact));
   out.push(fullReportLinks(columns), "");
   return out.join("\n");
+}
+
+/** What changed in a table, then everything else collapsed below it. */
+function section(heading: "Benchmark" | "File", columns: readonly Column[], url: string, compact: boolean): string[] {
+  if (columns.length === 0) return [];
+  const lines = linesOf(columns);
+  // With a single column there's room for the counts themselves.
+  const layout: Layout = { heading, columns, url, detailed: columns.length === 1 };
+  // A few files fit without collapsing any.
+  if (heading === "File" && lines.length <= MAX_INLINE_FILES) {
+    return [...table(layout, lines, MAX_INLINE_FILES, lines.length > 1), ""];
+  }
+  const changed = lines.filter((line) => line.cells.some((cell) => cell !== undefined && isChanged(cell)));
+  const others = lines.filter((line) => !changed.includes(line));
+  const out = [...table(layout, changed, MAX_CHANGED_ROWS, true), ""];
+  if (compact || others.length === 0) return out;
+  // Rows of zeros say nothing, so they're only counted.
+  const moved = others.filter((line) => !line.cells.every(isIdentical));
+  const identical = others.length - moved.length;
+  const noun = heading.toLowerCase();
+  if (moved.length === 0) return [...out, `${plural(identical, noun)} didn't change.`, ""];
+  out.push(`<details><summary>${othersLabel(others, noun)}</summary>`, "");
+  out.push(...table(layout, moved, MAX_DETAIL_ROWS, false), "");
+  if (identical > 0) out.push(`${plural(identical, `other ${noun}`)} didn't change.`, "");
+  return [...out, "</details>", ""];
+}
+
+/** Whether a cell is empty or would show ±0.00%. */
+function isIdentical(row: Row | undefined): boolean {
+  return row === undefined || (row.change !== null && formatChange(row.change) === formatChange(0));
 }
 
 /** Columns in `METRICS` order, then architecture order. Labels name only what varies. */
@@ -236,33 +299,35 @@ function isChanged(row: Row): boolean {
 }
 
 /** Names the collapsed benchmarks, calling out any that are new or weren't run. */
-function othersLabel(others: readonly Line[]): string {
+function othersLabel(others: readonly Line[], noun: string): string {
   const count = (status: Row["status"]) =>
     others.filter((line) => line.cells.some((cell) => cell?.status === status)).length;
   const notes = [`${count("new")} new`, `${count("not-measured")} not run`].filter((note) => !note.startsWith("0 "));
-  if (notes.length === 0) return plural(others.length, "unchanged benchmark");
-  return `${plural(others.length, "other benchmark")} (${notes.join(", ")})`;
+  if (notes.length === 0) return plural(others.length, `unchanged ${noun}`);
+  return `${plural(others.length, `other ${noun}`)} (${notes.join(", ")})`;
 }
 
-function table(
-  columns: readonly Column[],
-  lines: readonly Line[],
-  limit: number,
-  url: string,
-  detailed: boolean,
-  geomean: boolean,
-): string[] {
+interface Layout {
+  heading: string;
+  columns: readonly Column[];
+  url: string;
+  /** One column, shown with its baseline and measured counts. */
+  detailed: boolean;
+}
+
+function table(layout: Layout, lines: readonly Line[], limit: number, geomean: boolean): string[] {
+  const { heading, columns, url, detailed } = layout;
   const out: string[] = [];
   if (detailed) {
-    out.push("| Benchmark | Baseline | Measured | Change |", "| --- | ---: | ---: | ---: |");
+    out.push(`| ${heading} | Baseline | Measured | Change |`, "| --- | ---: | ---: | ---: |");
   } else {
     out.push(
-      `| Benchmark | ${columns.map((column) => column.label).join(" | ")} |`,
+      `| ${heading} | ${columns.map((column) => column.label).join(" | ")} |`,
       `| --- |${" ---: |".repeat(columns.length)}`,
     );
   }
   for (const line of lines.slice(0, limit)) {
-    const cells = line.cells.map((row, i) => changeCell(row, columns[i].metric));
+    const cells = line.cells.map((row, i) => changeCell(row, columns[i].metric, detailed));
     if (detailed) {
       const row = line.cells[0];
       const base = row?.base == null ? "" : formatCount(row.base.value);
@@ -285,16 +350,18 @@ function table(
   return out;
 }
 
-function changeCell(row: Row | undefined, metric: Metric): string {
+/** `detailed` tables show the values in columns of their own. */
+function changeCell(row: Row | undefined, metric: Metric, detailed: boolean): string {
   if (row === undefined) return "";
   // A new benchmark has nothing to compare with, so the cell shows what it measured.
-  if (row.status === "new") return row.head === null ? "new" : `${formatValue(metric, row.head)} (new)`;
+  if (row.status === "new") return detailed || row.head === null ? "new" : `${formatValue(metric, row.head)} (new)`;
   if (row.status === "not-measured") return "not run";
   if (row.change === null) return "";
   const text = formatChange(row.change);
-  if (row.status === "regressed") return `🔴 **${text}**`;
-  if (row.status === "improved") return `🟢 **${text}**`;
-  return text;
+  if (!isChanged(row)) return text;
+  const step =
+    detailed || row.head === null || row.base === null ? "" : ` (${formatStep(metric, row.base.value, row.head)})`;
+  return `${row.status === "regressed" ? "🔴" : "🟢"} **${text}**${step}`;
 }
 
 function fullReportLinks(columns: readonly Column[]): string {
@@ -367,16 +434,31 @@ export function code(name: string): string {
   return `${fence} ${escaped} ${fence}`;
 }
 
-function distinctBenchmarks(reports: readonly ArchReport[], status: Row["status"]): number {
+/** The benchmarks with a status and the metrics that gave it, as in "2 benchmarks (allocations)", or null. */
+function changedBenchmarks(reports: readonly ArchReport[], status: "regressed" | "improved"): string | null {
   const names = new Set<string>();
+  const metrics = new Set<Metric>();
   for (const report of reports) {
-    for (const { comparison } of report.comparisons) {
+    for (const { metric, comparison } of report.comparisons) {
       for (const row of comparison.rows) {
-        if (row.status === status) names.add(row.benchmark);
+        if (row.status !== status) continue;
+        names.add(row.benchmark);
+        metrics.add(metric);
       }
     }
   }
-  return names.size;
+  if (names.size === 0) return null;
+  // With a single metric, the title already names it.
+  const measured = new Set(reports.flatMap((report) => report.comparisons.map(({ metric }) => metric)));
+  if (measured.size === 1) return plural(names.size, "benchmark");
+  const nouns = METRICS.filter((metric) => metrics.has(metric)).map((metric) => METRIC_NOUN[metric]);
+  return `${plural(names.size, "benchmark")} (${nouns.join(", ")})`;
+}
+
+/** How many distinct benchmarks have cycles that moved without counting. */
+function noisyBenchmarks(reports: readonly ArchReport[]): number {
+  const rows = reports.flatMap((report) => report.comparisons.flatMap(({ comparison }) => comparison.rows));
+  return new Set(rows.filter((row) => row.noise).map((row) => row.benchmark)).size;
 }
 
 function formatThreshold(): string {

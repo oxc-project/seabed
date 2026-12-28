@@ -25,7 +25,9 @@ compares each pull request with its base, and reports the result on the pull req
    it. That's how results uploaded only now and then, such as file sizes from each release, compare
    with the previous release. Pull requests never fall back: their baseline is their base.
 4. A change beyond 1% (`THRESHOLD` in `src/compare.ts`) counts as a regression or improvement.
-   Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
+   Estimated cycles shift with memory layout, so when a benchmark's instructions move by less than
+   0.1% (`FLAT_INSTRUCTIONS`), its cycles only count beyond 5% (`CYCLES_NOISE`). Reports say how
+   many moved. Benchmarks without a baseline are new. Benchmarks in the baseline that this run didn't upload are
    listed as not measured.
 5. Each upload refreshes the run's summary right away. The report waits until the workflow run that
    uploaded it finishes: a queue consumer (`queues/report.ts`) checks the run's status every 30
@@ -34,6 +36,9 @@ compares each pull request with its base, and reports the result on the pull req
    baseline arrives after a pull request's run, the pull request's report refreshes. Rebases and
    reruns edit that same comment: if Seabed loses its ID or can't edit it, it adopts the newest
    comment that starts with `<!-- seabed-report -->` before posting a new one.
+6. Every hour, `crons/outdated.ts` looks at the pull requests measured in the last two weeks. When
+   an open one has a newer commit without results, such as one whose workflow waits for approval,
+   its comment says so until the next report.
 
 Pages and the read API need a GitHub sign-in (`auth.ts`, `middleware/01.access.ts`). Only members
 of an organization in `SEABED_ALLOWED_OWNERS` can sign in: Seabed asks GitHub, as the app, whether
@@ -132,9 +137,10 @@ issued with audience `seabed`:
 ```
 
 `metric` is `instructions` (the default); `cycles`, for estimated cycles from `seabed-valgrind`;
-`size`, for the sizes of built files in bytes from the [size action](../actions/size); or `memory`
-and `allocations`, for the peak heap bytes and the number of heap allocations from `seabed-memory`
-(both in `tools/valgrind`). A run keeps each metric separately and compares it only against the same
+`size`, for the sizes of built files in bytes from the [size action](../actions/size); or `peak`
+and `allocations`, for how many bytes the live heap grew at most during the routine and the number
+of heap allocations, from `seabed-memory` (both in `tools/valgrind`). `memory` is what
+`seabed-memory` uploaded before `peak`: the peak of the whole live heap, setup included. A run keeps each metric separately and compares it only against the same
 metric, so a commit's metrics can come from separate uploads. A count can be zero, such as a routine
 that allocates nothing: zero to zero is unchanged, zero to more is a regression shown as `+∞`, and
 neither enters the geometric mean.

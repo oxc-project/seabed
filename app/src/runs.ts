@@ -2,6 +2,7 @@ import { forkRuns, measurements, prComments, runs } from "@schema";
 import { and, count, db, desc, eq, gte, inArray, isNotNull, isNull, lt, max, ne, or, sql } from "void/db";
 import {
   compare,
+  discountCycles,
   pickBaselines,
   type BaselineCandidate,
   type Comparison,
@@ -201,7 +202,7 @@ async function earlierRunCandidates(run: Run, metric: Metric, benchmarks: string
   return rows.map((row) => ({ ...row, depth: null }));
 }
 
-export async function loadComparison(run: Run, metric: Metric): Promise<Comparison> {
+async function compareMetric(run: Run, metric: Metric): Promise<Comparison> {
   const [head, candidates] = await Promise.all([headMeasurements(run.id, metric), baselineCandidates(run, metric)]);
   const baselines = pickBaselines(candidates);
   const missing = [...head.keys()].filter((benchmark) => !baselines.has(benchmark));
@@ -209,15 +210,44 @@ export async function loadComparison(run: Run, metric: Metric): Promise<Comparis
   return compare(head, pickBaselines([...candidates, ...earlier]));
 }
 
+export async function loadComparison(run: Run, metric: Metric): Promise<Comparison> {
+  if (metric !== "cycles") return compareMetric(run, metric);
+  const [cycles, instructions] = await Promise.all([compareMetric(run, "cycles"), compareMetric(run, "instructions")]);
+  return discountCycles(cycles, instructions);
+}
+
 /** A comparison for each metric the run measured. */
 export async function loadComparisons(run: Run): Promise<MetricComparison[]> {
   const metrics = await measuredMetrics(run.id);
-  return Promise.all(
-    metrics.map(async (metric) => ({
-      metric,
-      comparison: await loadComparison(run, metric),
-    })),
+  const comparisons = await Promise.all(
+    metrics.map(async (metric) => ({ metric, comparison: await compareMetric(run, metric) })),
   );
+  const instructions = comparisons.find(({ metric }) => metric === "instructions")?.comparison;
+  if (instructions === undefined) return comparisons;
+  return comparisons.map(({ metric, comparison }) => ({
+    metric,
+    comparison: metric === "cycles" ? discountCycles(comparison, instructions) : comparison,
+  }));
+}
+
+/** Pull requests with a Seabed comment that a run updated since `since`, most recent first. */
+export async function commentedPulls(
+  since: number,
+  limit: number,
+): Promise<{ repository: string; prNumber: number; commentId: number }[]> {
+  const rows = await db
+    .select({
+      repository: prComments.repository,
+      prNumber: prComments.prNumber,
+      commentId: prComments.commentId,
+    })
+    .from(prComments)
+    .innerJoin(runs, and(eq(runs.repository, prComments.repository), eq(runs.prNumber, prComments.prNumber)))
+    .where(and(isNotNull(prComments.commentId), gte(runs.updatedAt, since)))
+    .groupBy(prComments.repository, prComments.prNumber)
+    .orderBy(desc(max(runs.updatedAt)))
+    .limit(limit);
+  return rows.flatMap((row) => (row.commentId === null ? [] : [{ ...row, commentId: row.commentId }]));
 }
 
 /** Each architecture's most recent run for a pull request. */

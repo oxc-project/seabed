@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { THRESHOLD, classify, compare, pickBaselines, type Baseline } from "./compare";
+import { CYCLES_NOISE, THRESHOLD, classify, compare, discountCycles, pickBaselines, type Baseline } from "./compare";
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
@@ -40,6 +40,27 @@ describe("pickBaselines", () => {
     ]);
     expect(picked.get("oxlint")).toEqual({ value: 110, sha: SHA_A, depth: 99 });
     expect(picked.get("oxfmt")).toEqual({ value: 50, sha: SHA_B, depth: null });
+  });
+});
+
+describe("discountCycles", () => {
+  const compared = (head: Record<string, number>, base: Record<string, number>) =>
+    compare(new Map(Object.entries(head)), baselines(base));
+  const cycles = (value: number) => compared({ parser: value }, { parser: 1000 });
+
+  it("doesn't count small cycle changes when instructions are flat", () => {
+    const { rows, summary } = discountCycles(cycles(1040), compared({ parser: 10_005 }, { parser: 10_000 }));
+    expect(rows[0]).toMatchObject({ status: "unchanged", noise: true, change: 0.04 });
+    expect(summary).toMatchObject({ regressed: 0, unchanged: 1, noise: 1, baselineFound: true });
+  });
+
+  it("still counts large ones, and any with moving or missing instructions", () => {
+    const flat = compared({ parser: 1000 }, { parser: 1000 });
+    expect(discountCycles(cycles(1000 * (1 + CYCLES_NOISE) + 1), flat).summary.regressed).toBe(1);
+    expect(discountCycles(cycles(1040), compared({ parser: 1002 }, { parser: 1000 })).summary.regressed).toBe(1);
+    expect(discountCycles(cycles(1040), compared({ parser: 1000 }, {})).summary.regressed).toBe(1);
+    expect(discountCycles(cycles(1040), compared({}, {})).summary.regressed).toBe(1);
+    expect(discountCycles(cycles(1005), flat).summary.noise).toBeUndefined();
   });
 });
 

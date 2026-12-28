@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { compare, type Baseline, type Comparison } from "./compare";
+import { compare, discountCycles, type Baseline, type Comparison } from "./compare";
 import {
   COMMENT_MARKER,
   FORK_NOTE,
@@ -7,6 +7,7 @@ import {
   code,
   commitStatus,
   headline,
+  outdatedNote,
   renderPullComment,
   renderRunReport,
   type ArchReport,
@@ -49,7 +50,7 @@ describe("headline", () => {
       report("amd64", { parser: 1100, linter: 900 }, { parser: atBase(1000), linter: atBase(1000) }),
       report("arm64", { parser: 1100 }, { parser: atBase(1000) }),
     ];
-    expect(headline(reports, 123)).toBe("Merging #123 will regress 1 benchmark and improve 1.");
+    expect(headline(reports, 123)).toBe("Merging #123 will regress 1 benchmark and improve 1 benchmark.");
   });
 
   it("says when nothing changed beyond the threshold", () => {
@@ -86,7 +87,7 @@ describe("renderPullComment", () => {
     const base: Record<string, Baseline> = {};
     for (let index = 0; index < 2000; index++) {
       const name = `${index}-`.padEnd(nameLength, padding);
-      head[name] = index % 2 === 0 ? 2000 : 1000;
+      head[name] = index % 2 === 0 ? 2000 : 1001;
       base[name] = atBase(1000);
     }
     return [report("amd64", head, base), report("arm64", head, base)];
@@ -98,6 +99,26 @@ describe("renderPullComment", () => {
     expect(comment).toContain("900 more in the [full report]");
     expect(comment).toContain("950 more in the [full report]");
     expect(comment.match(/<details>/g)).toHaveLength(1);
+  });
+
+  it("counts rows that didn't move instead of listing them", () => {
+    const head = { parser: 1100, linter: 1000, minifier: 1000, printer: 1002 };
+    const base = { parser: atBase(1000), linter: atBase(1000), minifier: atBase(1000), printer: atBase(1000) };
+    const comment = renderPullComment(123, [report("amd64", head, base)]);
+    expect(comment).toContain("<details><summary>3 unchanged benchmarks</summary>");
+    expect(comment).toContain("| `printer` | 1,000 | 1,002 | +0.20% |");
+    expect(comment).not.toContain("`linter`");
+    expect(comment).toContain("2 other benchmarks didn't change.");
+
+    const still = renderPullComment(123, [report("amd64", { ...head, printer: 1000 }, base)]);
+    expect(still).not.toContain("<details>");
+    expect(still).toContain("3 benchmarks didn't change.");
+  });
+
+  it("notes when the pull request has a newer commit without results", () => {
+    const reports = [report("amd64", { parser: 1000 }, { parser: atBase(1000) })];
+    expect(renderPullComment(123, reports)).not.toContain("Outdated");
+    expect(renderPullComment(123, reports, OLDER)).toContain(outdatedNote("oxc-project/oxc", OLDER));
   });
 
   it("drops the collapsed tables when the comment would still be too long", () => {
@@ -195,7 +216,28 @@ describe("cycles", () => {
   });
 
   it("counts a benchmark once when several metrics changed", () => {
-    expect(headline([withCycles("amd64")], 123)).toBe("Merging #123 will regress 1 benchmark and improve 1.");
+    expect(headline([withCycles("amd64")], 123)).toBe(
+      "Merging #123 will regress 1 benchmark (estimated cycles) and improve 1 benchmark (instruction counts).",
+    );
+  });
+
+  it("explains cycles that moved while instructions didn't", () => {
+    const instructions = comparisonOf({ parser: 1000 }, { parser: atBase(1000) });
+    const cycles = discountCycles(comparisonOf({ parser: 1030 }, { parser: atBase(1000) }), instructions);
+    const archReport: ArchReport = {
+      run: report("amd64", {}, {}).run,
+      comparisons: [
+        { metric: "instructions", comparison: instructions },
+        { metric: "cycles", comparison: cycles },
+      ],
+    };
+    const comment = renderPullComment(123, [archReport]);
+    expect(comment).toContain("not change any benchmark by more than 1%, apart from noise in estimated cycles.**");
+    expect(comment).toContain("> Estimated cycles moved by 1% to 5% on 1 benchmark whose instructions didn't change.");
+    expect(comment).toContain("| `parser` | ±0.00% | +3.00% |");
+    expect(
+      commitStatus(archReport.comparisons.map(({ metric, comparison }) => ({ metric, summary: comparison.summary }))),
+    ).toMatchObject({ state: "success", description: expect.stringContaining("+3.00%") });
   });
 
   it("titles a run that measured only cycles", () => {
@@ -222,7 +264,7 @@ describe("cycles", () => {
 });
 
 describe("file sizes", () => {
-  it("lists three metrics in the title and gives sizes their own column", () => {
+  it("lists three metrics in the title and gives sizes their own table", () => {
     const instructions = report("amd64", { parser: 1000 }, { parser: atBase(1000) });
     const withSizes: ArchReport = {
       ...instructions,
@@ -234,8 +276,10 @@ describe("file sizes", () => {
     };
     const comment = renderPullComment(123, [withSizes]);
     expect(comment).toContain("## Seabed instruction counts, estimated cycles, and file sizes\n");
-    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | File size |");
-    expect(comment).toContain("| `oxlint` |  |  | 🔴 **+3.00%** |");
+    expect(comment).toContain("| Benchmark | Instructions | Estimated cycles |");
+    expect(comment).toContain("| File | Baseline | Measured | Change |");
+    expect(comment).toContain("| `oxlint` | 10,000,000 | 10,300,000 | 🔴 **+3.00%** |");
+    expect(comment).toContain("will regress 1 benchmark (file sizes).");
     expect(comment).toContain("&metric=size");
   });
 
@@ -296,7 +340,7 @@ describe("memory", () => {
     const comment = renderPullComment(123, [withMemory()]);
     expect(comment).toContain("Seabed instruction counts, estimated cycles, peak memory, and allocation counts");
     expect(comment).toContain("| Benchmark | Instructions | Estimated cycles | Peak memory (bytes) | Allocations |");
-    expect(comment).toContain("+∞");
+    expect(comment).toContain("🔴 **+∞** (0 → 3)");
     expect(comment).toContain("&metric=memory");
   });
 

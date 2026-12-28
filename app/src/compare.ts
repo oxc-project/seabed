@@ -7,6 +7,15 @@ import { relativeChange } from "./format";
  */
 export const THRESHOLD = 0.01;
 
+/**
+ * Estimated cycles include libc and depend on where data lands in the simulated cache, so they move
+ * by a few percent when unrelated code shifts the heap or the executable. When a benchmark's
+ * instructions are flat, a change in its cycles up to `CYCLES_NOISE` doesn't count. A larger one
+ * still does: cache behaviour can get worse without executing anything more.
+ */
+export const CYCLES_NOISE = 0.05;
+export const FLAT_INSTRUCTIONS = 0.001;
+
 export type Status = "regressed" | "improved" | "unchanged" | "new" | "not-measured";
 
 export const STATUS_ORDER: readonly Status[] = ["regressed", "improved", "new", "not-measured", "unchanged"];
@@ -33,6 +42,8 @@ export interface Row {
   /** (head - base) / base, when both exist. */
   change: number | null;
   status: Status;
+  /** Set when the change is beyond the threshold but doesn't count; see `CYCLES_NOISE`. */
+  noise?: true;
 }
 
 export interface Summary {
@@ -41,6 +52,8 @@ export interface Summary {
   unchanged: number;
   new: number;
   notMeasured: number;
+  /** How many of the unchanged ones moved beyond the threshold without counting. */
+  noise?: number;
   /** Geometric mean of head/base minus one, over benchmarks measured in both. */
   geomeanChange: number | null;
   baselineFound: boolean;
@@ -112,6 +125,22 @@ export function compare(
   return { rows, summary: summarize(rows, baselines.size > 0) };
 }
 
+/** The cycles comparison, without the changes that `CYCLES_NOISE` rules out. */
+export function discountCycles(cycles: Comparison, instructions: Comparison): Comparison {
+  const flat = new Set(
+    instructions.rows
+      .filter((row) => row.change !== null && Math.abs(row.change) < FLAT_INSTRUCTIONS)
+      .map((row) => row.benchmark),
+  );
+  const rows = cycles.rows.map((row): Row => {
+    const counts = row.status === "regressed" || row.status === "improved";
+    if (!counts || !flat.has(row.benchmark) || Math.abs(row.change ?? 0) > CYCLES_NOISE) return row;
+    return { ...row, status: "unchanged", noise: true };
+  });
+  rows.sort(compareRows);
+  return { rows, summary: summarize(rows, cycles.summary.baselineFound) };
+}
+
 function compareRows(a: Row, b: Row): number {
   const byStatus = STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status);
   if (byStatus !== 0) return byStatus;
@@ -131,6 +160,8 @@ function summarize(rows: readonly Row[], baselineFound: boolean): Summary {
     geomeanChange: null,
     baselineFound,
   };
+  const noise = rows.filter((row) => row.noise).length;
+  if (noise > 0) summary.noise = noise;
   let logSum = 0;
   let compared = 0;
   for (const row of rows) {
