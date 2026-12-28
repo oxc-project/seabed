@@ -229,6 +229,27 @@ main(int argc, char **argv)
         return 0;
     }
 
+    /* Allocates `setup` bytes, then, in a marked section, frees them before it allocates `inside`
+     * bytes. The live heap rises above its level at the section's start only by what `inside`
+     * exceeds `setup` by. */
+    if (argc == 4 && strcmp(argv[1], "release") == 0) {
+        size_t setup = strtoull(argv[2], NULL, 10);
+        size_t inside = strtoull(argv[3], NULL, 10);
+        void *volatile block;
+        if (setup == 0 || inside == 0)
+            return 2;
+        if ((block = malloc(setup)) == NULL)
+            return 6;
+        client_request(0x43540004);
+        free(block);
+        if ((block = malloc(inside)) == NULL)
+            return 6;
+        client_request(0x43540005);
+        free(block);
+        puts("fixture complete");
+        return 0;
+    }
+
     /* Joins a thread that waits for a signal nobody sends. */
     if (argc == 2 && strcmp(argv[1], "deadlock") == 0) {
         static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;

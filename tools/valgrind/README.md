@@ -50,6 +50,8 @@ On success, it prints these lines to stderr:
 
 - `seabed.peak_bytes=<decimal>`: the most bytes live on the heap at once, counting the sizes the
   program asked for, not what the allocator rounded them up to.
+- `seabed.peak_growth_bytes=<decimal>`: the most the live heap rose above its level when a measured
+  section started. When the program marks nothing, it's the same as `seabed.peak_bytes`.
 - `seabed.allocations=<decimal>`: how many blocks the program allocated. A `realloc` counts as one
   allocation of its new size.
 - `seabed.allocated_bytes=<decimal>`: the bytes those allocations asked for, in total.
@@ -57,10 +59,18 @@ On success, it prints these lines to stderr:
 
 Within measured sections, the peak counts every live block, including those allocated before the
 section began, and the allocations count only what the sections allocate. So a routine that reuses an
-arena allocated earlier has the arena's chunks in its peak but allocates nothing new. The counts
-cover every thread, and memory from `mmap` that doesn't go through `malloc`, such as an allocator
-like mimalloc or jemalloc linked into the program, isn't seen. Use the system allocator, as Oxc's
-benchmarks do.
+arena allocated earlier has the arena's chunks in its peak but allocates nothing new.
+
+The peak growth leaves out what was live when the section started, so it shows a change in a small
+routine that a large setup would hide in the peak: after a setup that keeps 36.8 MB, a routine that
+allocates 5.7 KB peaks at 36.8 MB and grows by 5.7 KB. It's 0 when the live heap never passes its
+level at the start, as when the routine frees setup's memory and allocates no more than that. With
+several sections, it's the largest growth of any one of them, each measured from its own start. A
+start mark inside a section starts another section, and the next stop mark ends both.
+
+The counts cover every thread, and memory from `mmap` that doesn't go through `malloc`, such as an
+allocator like mimalloc or jemalloc linked into the program, isn't seen. Use the system allocator,
+as Oxc's benchmarks do.
 
 The run uses the same reproducibility settings as `seabed-valgrind`, so threads allocate in the
 same order on every run, and the counts repeat exactly. DHAT's tracking of every read and write is
