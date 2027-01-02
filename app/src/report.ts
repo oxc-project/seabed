@@ -307,22 +307,35 @@ function table(
   const means = columns.map(({ geomeanChange }) => (geomeanChange === null ? "" : `_${formatChange(geomeanChange)}_`));
   if (geomean && means.some(Boolean)) body.push(row("_Geometric mean_", detailed ? ["", "", ...means] : means));
   if (body.length === 0) return [];
-  if (lines.length > limit) {
-    const omitted = lines.slice(limit);
-    body.push("", `${omitted.length} more in the [full report](${fullestColumn(columns, omitted).url}).`);
-  }
+  if (lines.length > limit) body.push("", omittedLinks(columns, lines.slice(limit)));
   return [row(heading, labels), `| --- |${" ---: |".repeat(labels.length)}`, ...body];
 }
 
-/** The column whose report shows the most of these lines, by changed results, then by any. The first wins a tie. */
-function fullestColumn(columns: readonly Column[], lines: readonly Line[]): Column {
-  const scores = columns.map((column, index) => {
-    const cells = lines.map((line) => line.cells[index]);
-    return { column, changed: cells.filter(isChanged).length, measured: cells.filter(Boolean).length };
-  });
-  return scores.reduce((best, score) =>
-    (score.changed - best.changed || score.measured - best.measured) > 0 ? score : best,
-  ).column;
+/**
+ * Counts the lines a table leaves out and links to the reports that list them. A report covers one
+ * column, so when none has every line, each report is linked with its share of them.
+ */
+function omittedLinks(columns: readonly Column[], lines: readonly Line[]): string {
+  const links: { count: number; label: string; url: string }[] = [];
+  let left = lines;
+  while (left.length > 0) {
+    const listed = columns.map((_, index) => left.filter((line) => isListed(line, index)));
+    const most = Math.max(...listed.map((each) => each.length));
+    const index = listed.findIndex((each) => each.length === most);
+    const { label, url } = columns[index];
+    // The run page opens with only the changed benchmarks when there are any.
+    const hidden = listed[index].some((line) => !isChanged(line.cells[index]));
+    links.push({ count: most, label, url: hidden ? withQuery(url, "filter=all") : url });
+    left = left.filter((line) => !listed[index].includes(line));
+  }
+  if (links.length === 1) return `${lines.length} more in the [full report](${links[0].url}).`;
+  const parts = links.map(({ count, label, url }) => `${count} in [${label}](${url})`);
+  return `${lines.length} more in the full reports: ${parts.join(", ")}.`;
+}
+
+/** Whether a column's report shows why the line is in its table: its change, if it has one. */
+function isListed(line: Line, index: number): boolean {
+  return line.cells.some(isChanged) ? isChanged(line.cells[index]) : line.cells[index] !== undefined;
 }
 
 function countCell(value: number | null | undefined): string {
@@ -350,7 +363,11 @@ function fullReportLinks(columns: readonly Column[]): string {
 
 /** The run page shows instructions unless the link asks for another metric. */
 function metricUrl(url: string, metric: Metric): string {
-  return metric === "instructions" ? url : `${url}${url.includes("?") ? "&" : "?"}metric=${metric}`;
+  return metric === "instructions" ? url : withQuery(url, `metric=${metric}`);
+}
+
+function withQuery(url: string, parameter: string): string {
+  return `${url}${url.includes("?") ? "&" : "?"}${parameter}`;
 }
 
 function commitLink(repository: string, sha: string): string {

@@ -6,7 +6,12 @@ import { ARCHES, METRICS } from "../../../../../src/constants";
 import { loadComparison, measuredMetrics, runsForCommit } from "../../../../../src/runs";
 import { shortSha } from "../../../../../src/format";
 
-export const query = z.object({ arch: z.enum(ARCHES).optional(), metric: z.enum(METRICS).optional() });
+export const query = z.object({
+  arch: z.enum(ARCHES).optional(),
+  metric: z.enum(METRICS).optional(),
+  /** Comments link here for benchmarks that didn't change, which the page otherwise hides at first. */
+  filter: z.enum(["all"]).optional(),
+});
 
 export type Props = InferProps<typeof loader>;
 
@@ -41,6 +46,7 @@ export const loader = defineHandler.withValidator({ query })(async (c, { query }
     metrics,
     comparison,
     threshold: THRESHOLD,
+    showAll: query.filter === "all",
   };
 });
 

@@ -32,10 +32,11 @@ export default function RunPage({
   metrics,
   comparison,
   threshold,
+  showAll,
 }: Props) {
   const { rows, summary } = comparison;
   const counts = useMemo(() => countByStatus(rows), [rows]);
-  const [filter, setFilter] = useState<Filter>(counts.regressed + counts.improved > 0 ? "changed" : "all");
+  const [filter, setFilter] = useState<Filter>(!showAll && counts.regressed + counts.improved > 0 ? "changed" : "all");
   const [sort, setSort] = useState<Sort>("importance");
 
   const visible = useMemo(() => {

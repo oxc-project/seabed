@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { compare, discountCycles, type Baseline, type Comparison } from "./compare";
-import { METRICS } from "./constants";
+import { METRICS, type Metric } from "./constants";
 import {
   COMMENT_MARKER,
   FORK_NOTE,
@@ -132,6 +132,43 @@ describe("renderPullComment", () => {
     ]);
     // The table's first column is arm64's instructions, which has none of them.
     expect(comment).toContain(`1 more in the [full report](${amd64.run.url}&metric=cycles).`);
+  });
+
+  /** A report with one comparison per metric, each given as [measured, baseline] by benchmark. */
+  function measured(metrics: Partial<Record<Metric, Record<string, [number, number]>>>): ArchReport {
+    const comparisons = METRICS.flatMap((metric) => {
+      const values = Object.entries(metrics[metric] ?? {});
+      if (values.length === 0) return [];
+      const head = Object.fromEntries(values.map(([name, [value]]) => [name, value]));
+      const base = Object.fromEntries(values.map(([name, [, value]]) => [name, atBase(value)]));
+      return [{ metric, comparison: comparisonOf(head, base) }];
+    });
+    return { ...report("amd64", {}, {}), comparisons };
+  }
+
+  const repeat = (count: number, values: [number, number]) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`bench-${index}`, values]));
+
+  it("counts omitted rows for each report when no single one has them all", () => {
+    const archReport = measured({
+      instructions: { ...repeat(100, [2000, 1000]), parser: [1100, 1000], linter: [1000, 1000] },
+      cycles: { parser: [1000, 1000], linter: [1200, 1000] },
+    });
+    const { url } = archReport.run;
+    // Each report has both, but only one of them changed in it.
+    expect(renderPullComment(123, [archReport])).toContain(
+      `2 more in the full reports: 1 in [Instructions](${url}), 1 in [Estimated cycles](${url}&metric=cycles).`,
+    );
+  });
+
+  it("links omitted rows that didn't change to a report that shows every row", () => {
+    const archReport = measured({
+      instructions: { parser: [1000, 1000] },
+      cycles: { ...repeat(52, [1001, 1000]), linter: [1200, 1000] },
+    });
+    expect(renderPullComment(123, [archReport])).toContain(
+      `2 more in the [full report](${archReport.run.url}&metric=cycles&filter=all).`,
+    );
   });
 
   it("counts rows that didn't move instead of listing them", () => {
