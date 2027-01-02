@@ -307,8 +307,22 @@ function table(
   const means = columns.map(({ geomeanChange }) => (geomeanChange === null ? "" : `_${formatChange(geomeanChange)}_`));
   if (geomean && means.some(Boolean)) body.push(row("_Geometric mean_", detailed ? ["", "", ...means] : means));
   if (body.length === 0) return [];
-  if (lines.length > limit) body.push("", `${lines.length - limit} more in the [full report](${columns[0].url}).`);
+  if (lines.length > limit) {
+    const omitted = lines.slice(limit);
+    body.push("", `${omitted.length} more in the [full report](${fullestColumn(columns, omitted).url}).`);
+  }
   return [row(heading, labels), `| --- |${" ---: |".repeat(labels.length)}`, ...body];
+}
+
+/** The column whose report shows the most of these lines, by changed results, then by any. The first wins a tie. */
+function fullestColumn(columns: readonly Column[], lines: readonly Line[]): Column {
+  const scores = columns.map((column, index) => {
+    const cells = lines.map((line) => line.cells[index]);
+    return { column, changed: cells.filter(isChanged).length, measured: cells.filter(Boolean).length };
+  });
+  return scores.reduce((best, score) =>
+    (score.changed - best.changed || score.measured - best.measured) > 0 ? score : best,
+  ).column;
 }
 
 function countCell(value: number | null | undefined): string {

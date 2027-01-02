@@ -118,6 +118,22 @@ describe("renderPullComment", () => {
     expect(comment.match(/<details>/g)).toHaveLength(1);
   });
 
+  it("links a cut table to a report that has the omitted rows", () => {
+    const names = Array.from({ length: 101 }, (_, index) => `bench-${index}`);
+    const amd64 = report("amd64", {}, {});
+    const cycles = comparisonOf(
+      Object.fromEntries(names.map((name) => [name, 2000])),
+      Object.fromEntries(names.map((name) => [name, atBase(1000)])),
+    );
+    const arm64 = report("arm64", { parser: 1000 }, { parser: atBase(1000) });
+    const comment = renderPullComment(123, [
+      { ...amd64, comparisons: [{ metric: "cycles", comparison: cycles }] },
+      arm64,
+    ]);
+    // The table's first column is arm64's instructions, which has none of them.
+    expect(comment).toContain(`1 more in the [full report](${amd64.run.url}&metric=cycles).`);
+  });
+
   it("counts rows that didn't move instead of listing them", () => {
     const head = { parser: 1100, linter: 1000, minifier: 1000, printer: 1002 };
     const base = { parser: atBase(1000), linter: atBase(1000), minifier: atBase(1000), printer: atBase(1000) };
