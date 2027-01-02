@@ -226,15 +226,15 @@ function section(heading: "Benchmark" | "File", columns: readonly Column[], maxC
   const noun = heading.toLowerCase();
   const out = [...table(heading, columns, changed, maxChanged ?? MAX_CHANGED_ROWS, true), ""];
   if (others.length === 0) return out;
-  if (maxChanged !== undefined) return [...out, omittedLinks(othersLabel(others, noun), columns, others), ""];
   // Rows of zeros say nothing, so they're only counted.
   const moved = others.filter((line) => !line.cells.every(isIdentical));
   const identical = others.length - moved.length;
   if (moved.length === 0) return [...out, `${plural(identical, noun)} didn't change.`, ""];
+  const rest = identical > 0 ? [`${plural(identical, `other ${noun}`)} didn't change.`, ""] : [];
+  if (maxChanged !== undefined) return [...out, omittedLinks(othersLabel(moved, noun), columns, moved), "", ...rest];
   out.push(`<details><summary>${othersLabel(others, noun)}</summary>`, "");
   out.push(...table(heading, columns, moved, MAX_DETAIL_ROWS, false), "");
-  if (identical > 0) out.push(`${plural(identical, `other ${noun}`)} didn't change.`, "");
-  return [...out, "</details>", ""];
+  return [...out, ...rest, "</details>", ""];
 }
 
 /** Whether a cell is empty or would show ±0.00%. */
@@ -313,30 +313,18 @@ function table(
 }
 
 /**
- * Names the lines a table leaves out, such as "3 more", and links to the reports that list them. A
- * report covers one column, so when none has every line, each is linked with its share of them.
+ * Names the lines a table leaves out, such as "3 more", and links to every report with something to
+ * say about them. A line counts for each column where its cell shows more than ±0.00%.
  */
 function omittedLinks(name: string, columns: readonly Column[], lines: readonly Line[]): string {
-  const links: { count: number; label: string; url: string }[] = [];
-  let left = lines;
-  while (left.length > 0) {
-    const listed = columns.map((_, index) => left.filter((line) => isListed(line, index)));
-    const most = Math.max(...listed.map((each) => each.length));
-    const index = listed.findIndex((each) => each.length === most);
-    const { label, url } = columns[index];
+  const links = columns.flatMap(({ label, url }, index) => {
+    const cells = lines.map((line) => line.cells[index]).filter((cell) => !isIdentical(cell));
+    if (cells.length === 0) return [];
     // The run page opens with only the changed benchmarks when there are any.
-    const hidden = listed[index].some((line) => !isChanged(line.cells[index]));
-    links.push({ count: most, label, url: hidden ? withQuery(url, "filter=all") : url });
-    left = left.filter((line) => !isListed(line, index));
-  }
+    return [{ count: cells.length, label, url: cells.every(isChanged) ? url : withQuery(url, "filter=all") }];
+  });
   if (links.length === 1) return `${name} in the [full report](${links[0].url}).`;
-  const parts = links.map(({ count, label, url }) => `${count} in [${label}](${url})`);
-  return `${name} in the full reports: ${parts.join(", ")}.`;
-}
-
-/** Whether a column's report shows why the line is in its table: its change, if it has one. */
-function isListed(line: Line, index: number): boolean {
-  return line.cells.some(isChanged) ? isChanged(line.cells[index]) : line.cells[index] !== undefined;
+  return `${name} in the full reports: ${links.map(({ count, label, url }) => `${count} in [${label}](${url})`).join(", ")}.`;
 }
 
 function countCell(value: number | null | undefined): string {

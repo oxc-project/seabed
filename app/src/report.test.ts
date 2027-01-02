@@ -113,8 +113,8 @@ describe("renderPullComment", () => {
   it("caps each table and links to the full report", () => {
     const comment = renderPullComment(123, many(20));
     expect(comment).toContain("<details>");
-    expect(comment).toContain("900 more in the [full report]");
-    expect(comment).toContain("950 more in the [full report]");
+    expect(comment).toContain("900 more in the full reports: 900 in [amd64](");
+    expect(comment).toContain("950 more in the full reports: 950 in [amd64](");
     expect(comment.match(/<details>/g)).toHaveLength(1);
   });
 
@@ -171,6 +171,24 @@ describe("renderPullComment", () => {
     );
   });
 
+  it("links omitted rows to every report that shows something about them", () => {
+    const filler = repeat(150, [2000, 1000]);
+    const archReport = measured({
+      instructions: { ...filler, "z-mixed": [900, 1000], "z-new": [1000, 1000] },
+      cycles: { "z-mixed": [1100, 1000] },
+    });
+    const { url } = archReport.run;
+    expect(renderPullComment(123, [archReport])).toContain(
+      `51 more in the full reports: 51 in [Instructions](${url}), 1 in [Estimated cycles](${url}&metric=cycles).`,
+    );
+
+    // New in one metric and the same as before in another: only the first has anything to show.
+    const moved = measured({ instructions: repeat(51, [1000, 1000]), cycles: { linter: [1200, 1000] } });
+    const fresh = compare(new Map(Object.keys(repeat(51, [0, 0])).map((name) => [name, 7])), new Map());
+    const withNew = { ...moved, comparisons: [...moved.comparisons, { metric: "peak" as const, comparison: fresh }] };
+    expect(renderPullComment(123, [withNew])).toContain(`1 more in the [full report](${url}&metric=peak&filter=all).`);
+  });
+
   it("links to the unchanged rows that a compact comment leaves out", () => {
     const long = Object.fromEntries(
       Array.from({ length: 100 }, (_, index) => [`${index}-`.padEnd(1000, "x"), [2000, 1000] as [number, number]]),
@@ -212,7 +230,7 @@ describe("renderPullComment", () => {
     const comment = renderPullComment(123, many(200, "|"));
     expect(comment.length).toBeLessThan(65_536);
     expect(comment).not.toContain("<details>");
-    expect(comment).toContain("900 more in the [full report]");
+    expect(comment).toContain("900 more in the full reports: 900 in [amd64](");
   });
 
   it("lists fewer changed rows when they alone would be too long", () => {
@@ -222,7 +240,7 @@ describe("renderPullComment", () => {
     }));
     const comment = renderPullComment(123, [amd64, arm64]);
     expect(comment.length).toBeLessThan(65_536);
-    expect(comment).toMatch(/9\d\d more in the \[full report\]/);
+    expect(comment).toMatch(/9\d\d more in the full reports: 9\d\d in \[Instructions amd64\]/);
     expect(comment).toContain("🔴 **+100.00%** (1K → 2K)");
   });
 });
