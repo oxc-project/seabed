@@ -38,6 +38,13 @@ export default function RunPage({
   const counts = useMemo(() => countByStatus(rows), [rows]);
   const [filter, setFilter] = useState<Filter>(!showAll && counts.regressed + counts.improved > 0 ? "changed" : "all");
   const [sort, setSort] = useState<Sort>("importance");
+  // The filter outlives navigation between runs and metrics, so going back to a link that asks for
+  // every benchmark has to apply it again.
+  const [wasShowingAll, setWasShowingAll] = useState(showAll);
+  if (showAll !== wasShowingAll) {
+    setWasShowingAll(showAll);
+    if (showAll) setFilter("all");
+  }
 
   const visible = useMemo(() => {
     const matching = rows.filter((row) => matches(row, filter));
