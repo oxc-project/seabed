@@ -23,9 +23,9 @@ describe("run page", () => {
         createdAt: 0,
         updatedAt: 0,
       },
-      arches: ["amd64"],
+      arches: ["amd64", "arm64"],
       metric: "instructions",
-      metrics: ["instructions"],
+      metrics: ["instructions", "cycles"],
       comparison: compare(
         new Map([
           ["parser", 2000],
@@ -47,5 +47,21 @@ describe("run page", () => {
     expect(render(false)).not.toContain("linter");
     expect(render(true)).toContain("parser");
     expect(render(true)).toContain("linter");
+  });
+
+  it("keeps showing all benchmarks when the open tab is clicked", () => {
+    const tabs = (showAll: boolean) =>
+      [...render(showAll).matchAll(/<a[^>]*class="tab"[^>]*>/g)].map(([tag]) => ({
+        open: tag.includes('aria-current="page"'),
+        all: tag.includes("filter=all"),
+      }));
+    // An open and another tab, for the architecture and then for the metric.
+    expect(tabs(true)).toEqual([
+      { open: true, all: true },
+      { open: false, all: false },
+      { open: true, all: true },
+      { open: false, all: false },
+    ]);
+    expect(tabs(false).some(({ all }) => all)).toBe(false);
   });
 });

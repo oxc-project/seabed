@@ -60,8 +60,14 @@ export default function RunPage({
       </a>
     </span>
   );
-  const url = (query: { arch: Arch; metric?: Metric }) =>
-    routeUrl("/repos/[owner]/[repo]/runs/[sha]", { params: { owner, repo, sha: run.sha }, query });
+  const url = (query: { arch: Arch; metric?: Metric }) => {
+    // The open tabs link to this page as it is, so clicking one doesn't drop `filter=all`.
+    const isHere = query.arch === run.arch && (query.metric ?? metric) === metric;
+    return routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
+      params: { owner, repo, sha: run.sha },
+      query: showAll && isHere ? { arch: run.arch, metric, filter: "all" } : query,
+    });
+  };
   const filters: Filter[] = ["changed", ...STATUS_ORDER.filter((status) => counts[status] > 0), "all"];
 
   return (
