@@ -37,16 +37,12 @@ export default function RunPage({
   const { rows, summary } = comparison;
   const counts = useMemo(() => countByStatus(rows), [rows]);
   // The page stays mounted between metrics, so a picked filter carries over. A `filter=all` link
-  // comes before it until another is picked there, and leaves the other metrics' filter alone.
+  // keeps its own, so neither changes the other when going back and forward.
   const [picked, setPicked] = useState<Filter | null>(null);
-  const [pickedHere, setPickedHere] = useState(false);
-  if (pickedHere && !showAll) setPickedHere(false);
+  const [pickedOnLink, setPickedOnLink] = useState<Filter | null>(null);
   const initial = counts.regressed + counts.improved > 0 ? "changed" : "all";
-  const filter = showAll && !pickedHere ? "all" : (picked ?? initial);
-  const pick = (next: Filter) => {
-    setPicked(next);
-    setPickedHere(showAll);
-  };
+  const filter = showAll ? (pickedOnLink ?? "all") : (picked ?? initial);
+  const setFilter = showAll ? setPickedOnLink : setPicked;
   const [sort, setSort] = useState<Sort>("importance");
 
   const visible = useMemo(() => {
@@ -133,7 +129,7 @@ export default function RunPage({
 
       <div className="tabs" role="group" aria-label="Filter benchmarks">
         {filters.map((key) => (
-          <button key={key} type="button" className="tab" aria-pressed={filter === key} onClick={() => pick(key)}>
+          <button key={key} type="button" className="tab" aria-pressed={filter === key} onClick={() => setFilter(key)}>
             {FILTER_LABELS[key]}{" "}
             {key === "all" ? rows.length : key === "changed" ? counts.regressed + counts.improved : counts[key]}
           </button>
