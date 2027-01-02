@@ -1,8 +1,10 @@
 import { Link } from "@void/react";
 import { useMemo, useState } from "react";
 import { routeUrl } from "void/routes";
-import { STATUS_ORDER, type Row, type Status } from "../../../../../src/compare";
+import { STATUS_ORDER, isChanged, type Row, type Status } from "../../../../../src/compare";
+import type { Arch, Metric } from "../../../../../src/constants";
 import { StatusLabel } from "../../../../../src/components/Summary";
+import { Tabs } from "../../../../../src/components/Tabs";
 import { formatTime } from "../../../../../src/components/time";
 import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, plural, shortSha } from "../../../../../src/format";
 import type { Props } from "./[sha].server";
@@ -30,21 +32,42 @@ export default function RunPage({
   metrics,
   comparison,
   threshold,
+  showAll,
 }: Props) {
   const { rows, summary } = comparison;
   const counts = useMemo(() => countByStatus(rows), [rows]);
-  const [filter, setFilter] = useState<Filter>(counts.regressed + counts.improved > 0 ? "changed" : "all");
+  // The page stays mounted between metrics, so a picked filter carries over. A `filter=all` link
+  // keeps its own, so neither changes the other when going back and forward.
+  const [picked, setPicked] = useState<Filter | null>(null);
+  const [pickedOnLink, setPickedOnLink] = useState<Filter | null>(null);
+  const initial = counts.regressed + counts.improved > 0 ? "changed" : "all";
+  const filter = showAll ? (pickedOnLink ?? "all") : (picked ?? initial);
+  const setFilter = showAll ? setPickedOnLink : setPicked;
   const [sort, setSort] = useState<Sort>("importance");
 
   const visible = useMemo(() => {
     const matching = rows.filter((row) => matches(row, filter));
-    if (sort === "change") {
-      return [...matching].sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
-    }
-    return matching;
+    if (sort === "importance") return matching;
+    return matching.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
   }, [rows, filter, sort]);
 
   const github = `https://github.com/${repository}`;
+  const commit = (label: string, sha: string) => (
+    <span>
+      {label}{" "}
+      <a className="mono" href={`${github}/commit/${sha}`}>
+        {shortSha(sha)}
+      </a>
+    </span>
+  );
+  const url = (query: { arch: Arch; metric?: Metric }) => {
+    // The open tabs link to this page as it is, so clicking one doesn't drop `filter=all`.
+    const isHere = query.arch === run.arch && (query.metric ?? metric) === metric;
+    return routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
+      params: { owner, repo, sha: run.sha },
+      query: showAll && isHere ? { arch: run.arch, metric, filter: "all" } : query,
+    });
+  };
   const filters: Filter[] = ["changed", ...STATUS_ORDER.filter((status) => counts[status] > 0), "all"];
 
   return (
@@ -63,67 +86,24 @@ export default function RunPage({
       </h1>
       <div className="meta">
         {run.prNumber !== null && <a href={`${github}/pull/${run.prNumber}`}>View pull request</a>}
-        {run.headSha !== null && (
-          <span>
-            Head{" "}
-            <a className="mono" href={`${github}/commit/${run.headSha}`}>
-              {shortSha(run.headSha)}
-            </a>
-          </span>
-        )}
-        {run.prNumber === null && (
-          <span>
-            Commit{" "}
-            <a className="mono" href={`${github}/commit/${run.sha}`}>
-              {shortSha(run.sha)}
-            </a>
-          </span>
-        )}
-        {run.baseSha !== null && (
-          <span>
-            Base{" "}
-            <a className="mono" href={`${github}/commit/${run.baseSha}`}>
-              {shortSha(run.baseSha)}
-            </a>
-          </span>
-        )}
+        {run.headSha !== null && commit("Head", run.headSha)}
+        {run.prNumber === null && commit("Commit", run.sha)}
+        {run.baseSha !== null && commit("Base", run.baseSha)}
         <span>Updated {formatTime(run.updatedAt)}</span>
       </div>
 
       {arches.length > 1 && (
-        <nav className="tabs" aria-label="Architecture">
-          {arches.map((arch) => (
-            <Link
-              key={arch}
-              className="tab"
-              aria-current={arch === run.arch ? "page" : undefined}
-              href={routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
-                params: { owner, repo, sha: run.sha },
-                query: { arch },
-              })}
-            >
-              {arch}
-            </Link>
-          ))}
-        </nav>
+        <Tabs label="Architecture" options={arches} current={run.arch} href={(arch) => url({ arch })} />
       )}
 
       {metrics.length > 1 && (
-        <nav className="tabs" aria-label="Metric">
-          {metrics.map((candidate) => (
-            <Link
-              key={candidate}
-              className="tab"
-              aria-current={candidate === metric ? "page" : undefined}
-              href={routeUrl("/repos/[owner]/[repo]/runs/[sha]", {
-                params: { owner, repo, sha: run.sha },
-                query: { arch: run.arch, metric: candidate },
-              })}
-            >
-              {METRIC_LABEL[candidate]}
-            </Link>
-          ))}
-        </nav>
+        <Tabs
+          label="Metric"
+          options={metrics}
+          current={metric}
+          href={(candidate) => url({ arch: run.arch, metric: candidate })}
+          text={(candidate) => METRIC_LABEL[candidate]}
+        />
       )}
 
       <section className="card summary" aria-label="Summary">
@@ -246,7 +226,7 @@ function countByStatus(rows: readonly Row[]): Record<Status, number> {
 
 function matches(row: Row, filter: Filter): boolean {
   if (filter === "all") return true;
-  if (filter === "changed") return row.status === "regressed" || row.status === "improved";
+  if (filter === "changed") return isChanged(row);
   return row.status === filter;
 }
 

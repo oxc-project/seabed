@@ -1,13 +1,16 @@
 import { Link } from "@void/react";
 import { routeUrl } from "void/routes";
-import { ARCHES, METRICS } from "../../../../src/constants";
+import { ARCHES, METRICS, type Arch, type Metric } from "../../../../src/constants";
 import { HistoryChart } from "../../../../src/components/HistoryChart";
+import { Tabs } from "../../../../src/components/Tabs";
 import { formatTime } from "../../../../src/components/time";
 import { METRIC_LABEL, METRIC_NOUN, formatChange, formatCount, relativeChange, shortSha } from "../../../../src/format";
 import type { Props } from "./benchmark.server";
 
 export default function BenchmarkPage({ owner, repo, repository, name, arch, metric, points, limit }: Props) {
   const newestFirst = points.map((point, index) => ({ point, previous: points[index - 1] })).reverse();
+  const url = (query: { arch: Arch; metric: Metric }) =>
+    routeUrl("/repos/[owner]/[repo]/benchmark", { params: { owner, repo }, query: { name, ...query } });
   return (
     <>
       <p className="lede" style={{ marginBottom: 4 }}>
@@ -20,37 +23,19 @@ export default function BenchmarkPage({ owner, repo, repository, name, arch, met
         {arch} {METRIC_NOUN[metric]} on main, from the last {limit} pushes with results.
       </p>
 
-      <nav className="tabs" aria-label="Architecture">
-        {ARCHES.map((candidate) => (
-          <Link
-            key={candidate}
-            className="tab"
-            aria-current={candidate === arch ? "page" : undefined}
-            href={routeUrl("/repos/[owner]/[repo]/benchmark", {
-              params: { owner, repo },
-              query: { name, arch: candidate, metric },
-            })}
-          >
-            {candidate}
-          </Link>
-        ))}
-      </nav>
-
-      <nav className="tabs" aria-label="Metric">
-        {METRICS.map((candidate) => (
-          <Link
-            key={candidate}
-            className="tab"
-            aria-current={candidate === metric ? "page" : undefined}
-            href={routeUrl("/repos/[owner]/[repo]/benchmark", {
-              params: { owner, repo },
-              query: { name, arch, metric: candidate },
-            })}
-          >
-            {METRIC_LABEL[candidate]}
-          </Link>
-        ))}
-      </nav>
+      <Tabs
+        label="Architecture"
+        options={ARCHES}
+        current={arch}
+        href={(candidate) => url({ arch: candidate, metric })}
+      />
+      <Tabs
+        label="Metric"
+        options={METRICS}
+        current={metric}
+        href={(candidate) => url({ arch, metric: candidate })}
+        text={(candidate) => METRIC_LABEL[candidate]}
+      />
 
       {points.length === 0 ? (
         <div className="card">

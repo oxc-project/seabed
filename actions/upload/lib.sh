@@ -3,6 +3,12 @@
 # shellcheck disable=SC2034
 # Sourced by the Seabed actions' scripts.
 
+# Reports an error on the job and ends the script.
+seabed_fail() {
+    echo "::error::$1" >&2
+    exit 1
+}
+
 # Sets `seabed_mode`: `oidc` when the job can get an OIDC token, or `fork` on a pull request from a
 # fork, which GitHub gives no token. A fork's counts go into an artifact that Seabed reads from
 # GitHub once the run finishes. Fails when any other job lacks `id-token: write`.
@@ -17,8 +23,7 @@ seabed_auth_mode() {
         seabed_mode=fork
         return
     fi
-    echo "::error::Grant the job 'id-token: write' so it can authenticate to Seabed." >&2
-    exit 1
+    seabed_fail "Grant the job 'id-token: write' so it can authenticate to Seabed."
 }
 
 # Creates the directory a fork's step saves its counts in, once per step, and names the artifact
@@ -39,8 +44,15 @@ seabed_token() {
         -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
         "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=seabed" | jq -r '.value // empty')
     if [[ -z $token ]]; then
-        echo "::error::GitHub's OIDC token response has no token." >&2
-        exit 1
+        seabed_fail "GitHub's OIDC token response has no token."
     fi
     echo "::add-mask::$token"
+}
+
+# Reads name<TAB>number lines on stdin and prints the results file upload.sh reads,
+# {"metric": <metric>, "benchmarks": {<name>: <number>}}, taking each number from the given
+# tab-separated field after the name, counting from 1.
+seabed_results() {
+    jq -Rn --arg metric "$1" --argjson field "$2" \
+        '{metric: $metric, benchmarks: [inputs | split("\t") | {key: .[0], value: (.[$field] | tonumber)}] | from_entries}'
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { compare, discountCycles, type Baseline, type Comparison } from "./compare";
-import { METRICS } from "./constants";
+import { METRICS, type Metric } from "./constants";
 import {
   COMMENT_MARKER,
   FORK_NOTE,
@@ -83,6 +83,22 @@ describe("renderPullComment", () => {
     expect(comment).toMatchSnapshot();
   });
 
+  it("says there's no baseline when there are no reports, even for a newer commit", () => {
+    const expected = [
+      COMMENT_MARKER,
+      "## Seabed instruction counts",
+      "",
+      "**No baseline yet: Seabed has no results for the base commit or its recent ancestors.**",
+      "",
+      "No baseline found.",
+      "",
+      "Full reports: ",
+      "",
+    ].join("\n");
+    expect(renderPullComment(7, [])).toBe(expected);
+    expect(renderPullComment(7, [], HEAD)).toBe(expected);
+  });
+
   function many(nameLength: number, padding = "x"): ArchReport[] {
     const head: Record<string, number> = {};
     const base: Record<string, Baseline> = {};
@@ -97,9 +113,96 @@ describe("renderPullComment", () => {
   it("caps each table and links to the full report", () => {
     const comment = renderPullComment(123, many(20));
     expect(comment).toContain("<details>");
-    expect(comment).toContain("900 more in the [full report]");
-    expect(comment).toContain("950 more in the [full report]");
+    expect(comment).toContain("900 more in the full reports: 900 in [amd64](");
+    expect(comment).toContain("950 more in the full reports: 950 in [amd64](");
     expect(comment.match(/<details>/g)).toHaveLength(1);
+  });
+
+  it("links a cut table to a report that has the omitted rows", () => {
+    const names = Array.from({ length: 101 }, (_, index) => `bench-${index}`);
+    const amd64 = report("amd64", {}, {});
+    const cycles = comparisonOf(
+      Object.fromEntries(names.map((name) => [name, 2000])),
+      Object.fromEntries(names.map((name) => [name, atBase(1000)])),
+    );
+    const arm64 = report("arm64", { parser: 1000 }, { parser: atBase(1000) });
+    const comment = renderPullComment(123, [
+      { ...amd64, comparisons: [{ metric: "cycles", comparison: cycles }] },
+      arm64,
+    ]);
+    // The table's first column is arm64's instructions, which has none of them.
+    expect(comment).toContain(`1 more in the [full report](${amd64.run.url}&metric=cycles).`);
+  });
+
+  /** A report with one comparison per metric, each given as [measured, baseline] by benchmark. */
+  function measured(metrics: Partial<Record<Metric, Record<string, [number, number]>>>): ArchReport {
+    const comparisons = METRICS.flatMap((metric) => {
+      const values = Object.entries(metrics[metric] ?? {});
+      if (values.length === 0) return [];
+      const head = Object.fromEntries(values.map(([name, [value]]) => [name, value]));
+      const base = Object.fromEntries(values.map(([name, [, value]]) => [name, atBase(value)]));
+      return [{ metric, comparison: comparisonOf(head, base) }];
+    });
+    return { ...report("amd64", {}, {}), comparisons };
+  }
+
+  const repeat = (count: number, values: [number, number]) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`bench-${index}`, values]));
+
+  it("counts omitted rows for each report when no single one has them all", () => {
+    const archReport = measured({
+      instructions: { ...repeat(100, [2000, 1000]), parser: [1100, 1000], linter: [1000, 1000] },
+      cycles: { parser: [1000, 1000], linter: [1200, 1000] },
+    });
+    const { url } = archReport.run;
+    // Each report has both, but only one of them changed in it.
+    expect(renderPullComment(123, [archReport])).toContain(
+      `2 more in the full reports: 1 in [Instructions](${url}), 1 in [Estimated cycles](${url}&metric=cycles).`,
+    );
+  });
+
+  it("links omitted rows that didn't change to a report that shows every row", () => {
+    const archReport = measured({
+      instructions: { parser: [1000, 1000] },
+      cycles: { ...repeat(52, [1001, 1000]), linter: [1200, 1000] },
+    });
+    expect(renderPullComment(123, [archReport])).toContain(
+      `2 more in the [full report](${archReport.run.url}&metric=cycles&filter=all).`,
+    );
+  });
+
+  it("links omitted rows to every report that shows something about them", () => {
+    const filler = repeat(150, [2000, 1000]);
+    const archReport = measured({
+      instructions: { ...filler, "z-mixed": [900, 1000], "z-new": [1000, 1000] },
+      cycles: { "z-mixed": [1100, 1000] },
+    });
+    const { url } = archReport.run;
+    expect(renderPullComment(123, [archReport])).toContain(
+      `51 more in the full reports: 51 in [Instructions](${url}), 1 in [Estimated cycles](${url}&metric=cycles).`,
+    );
+
+    // New in one metric and the same as before in another: only the first has anything to show.
+    const moved = measured({ instructions: repeat(51, [1000, 1000]), cycles: { linter: [1200, 1000] } });
+    const fresh = compare(new Map(Object.keys(repeat(51, [0, 0])).map((name) => [name, 7])), new Map());
+    const withNew = { ...moved, comparisons: [...moved.comparisons, { metric: "peak" as const, comparison: fresh }] };
+    expect(renderPullComment(123, [withNew])).toContain(`1 more in the [full report](${url}&metric=peak&filter=all).`);
+  });
+
+  it("links to the unchanged rows that a compact comment leaves out", () => {
+    const long = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [`${index}-`.padEnd(1000, "x"), [2000, 1000] as [number, number]]),
+    );
+    const archReport = measured({
+      instructions: { ...long, parser: [1001, 1000] },
+      cycles: { ...long, linter: [1001, 1000] },
+    });
+    const { url } = archReport.run;
+    const comment = renderPullComment(123, [archReport]);
+    expect(comment).not.toContain("<details>");
+    expect(comment).toContain(
+      `2 unchanged benchmarks in the full reports: 1 in [Instructions](${url}&filter=all), 1 in [Estimated cycles](${url}&metric=cycles&filter=all).`,
+    );
   });
 
   it("counts rows that didn't move instead of listing them", () => {
@@ -127,7 +230,7 @@ describe("renderPullComment", () => {
     const comment = renderPullComment(123, many(200, "|"));
     expect(comment.length).toBeLessThan(65_536);
     expect(comment).not.toContain("<details>");
-    expect(comment).toContain("900 more in the [full report]");
+    expect(comment).toContain("900 more in the full reports: 900 in [amd64](");
   });
 
   it("lists fewer changed rows when they alone would be too long", () => {
@@ -137,7 +240,7 @@ describe("renderPullComment", () => {
     }));
     const comment = renderPullComment(123, [amd64, arm64]);
     expect(comment.length).toBeLessThan(65_536);
-    expect(comment).toMatch(/9\d\d more in the \[full report\]/);
+    expect(comment).toMatch(/9\d\d more in the full reports: 9\d\d in \[Instructions amd64\]/);
     expect(comment).toContain("🔴 **+100.00%** (1K → 2K)");
   });
 });
