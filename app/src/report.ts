@@ -55,7 +55,8 @@ function rowsOf(reports: readonly ArchReport[]): Row[] {
 
 /** Names what the report covers, such as "Seabed instruction counts". */
 function title(reports: readonly ArchReport[]): string {
-  return `Seabed ${formatList(measuredMetrics(reports).map((metric) => METRIC_NOUN[metric]))}`;
+  const measured = measuredMetrics(reports);
+  return `Seabed ${formatList((measured.length > 0 ? measured : METRICS.slice(0, 1)).map((metric) => METRIC_NOUN[metric]))}`;
 }
 
 const VERB = { regressed: "regress", improved: "improve" } as const;
@@ -86,7 +87,7 @@ export function outdatedNote(repository: string, headSha: string): string {
 /** Explains what the numbers alone would get wrong. `newerSha` is a later commit without results. */
 function notesOf(reports: readonly ArchReport[], newerSha?: string): string[] {
   const notes: string[] = [];
-  if (newerSha !== undefined) notes.push(outdatedNote(reports[0].run.repository, newerSha));
+  if (newerSha !== undefined && reports.length > 0) notes.push(outdatedNote(reports[0].run.repository, newerSha));
   if (reports.some((report) => report.run.trusted === false)) notes.push(FORK_NOTE);
   const noise = noisyBenchmarks(reports);
   if (noise > 0) {

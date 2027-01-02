@@ -83,6 +83,22 @@ describe("renderPullComment", () => {
     expect(comment).toMatchSnapshot();
   });
 
+  it("says there's no baseline when there are no reports, even for a newer commit", () => {
+    const expected = [
+      COMMENT_MARKER,
+      "## Seabed instruction counts",
+      "",
+      "**No baseline yet: Seabed has no results for the base commit or its recent ancestors.**",
+      "",
+      "No baseline found.",
+      "",
+      "Full reports: ",
+      "",
+    ].join("\n");
+    expect(renderPullComment(7, [])).toBe(expected);
+    expect(renderPullComment(7, [], HEAD)).toBe(expected);
+  });
+
   function many(nameLength: number, padding = "x"): ArchReport[] {
     const head: Record<string, number> = {};
     const base: Record<string, Baseline> = {};

@@ -219,7 +219,17 @@ export async function loadComparison(run: Run, metric: Metric): Promise<Comparis
 /** A comparison for each metric the run measured. */
 export async function loadComparisons(run: Run): Promise<MetricComparison[]> {
   const metrics = await measuredMetrics(run.id);
-  return Promise.all(metrics.map(async (metric) => ({ metric, comparison: await loadComparison(run, metric) })));
+  const comparisons = await Promise.all(
+    metrics.map(async (metric) => ({ metric, comparison: await compareMetric(run, metric) })),
+  );
+  // The reported instructions also decide which cycles are noise, so the two can't disagree when an
+  // upload lands between reads.
+  const instructions = comparisons.find(({ metric }) => metric === "instructions")?.comparison;
+  if (instructions === undefined) return comparisons;
+  return comparisons.map(({ metric, comparison }) => ({
+    metric,
+    comparison: metric === "cycles" ? discountCycles(comparison, instructions) : comparison,
+  }));
 }
 
 /** Pull requests with a Seabed comment that a run updated since `since`, most recent first. */
