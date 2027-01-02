@@ -196,7 +196,7 @@ interface Line {
   cells: (Row | undefined)[];
 }
 
-/** With `maxChanged`, a shorter body: at most that many changed rows, and nothing collapsed. */
+/** With `maxChanged`, a shorter body: at most that many changed rows, and only links to the others. */
 function renderBody(reports: readonly ArchReport[], maxChanged?: number): string {
   const columns = columnsOf(reports);
   // Sizes are of files, not benchmarks, so sharing a table would leave most of its cells empty.
@@ -222,13 +222,14 @@ function section(heading: "Benchmark" | "File", columns: readonly Column[], maxC
     return [...table(heading, columns, lines, MAX_INLINE_FILES, lines.length > 1), ""];
   }
   const changed = lines.filter((line) => line.cells.some(isChanged));
-  const others = lines.filter((line) => !changed.includes(line));
+  const others = lines.filter((line) => !line.cells.some(isChanged));
+  const noun = heading.toLowerCase();
   const out = [...table(heading, columns, changed, maxChanged ?? MAX_CHANGED_ROWS, true), ""];
-  if (maxChanged !== undefined || others.length === 0) return out;
+  if (others.length === 0) return out;
+  if (maxChanged !== undefined) return [...out, omittedLinks(othersLabel(others, noun), columns, others), ""];
   // Rows of zeros say nothing, so they're only counted.
   const moved = others.filter((line) => !line.cells.every(isIdentical));
   const identical = others.length - moved.length;
-  const noun = heading.toLowerCase();
   if (moved.length === 0) return [...out, `${plural(identical, noun)} didn't change.`, ""];
   out.push(`<details><summary>${othersLabel(others, noun)}</summary>`, "");
   out.push(...table(heading, columns, moved, MAX_DETAIL_ROWS, false), "");
@@ -307,15 +308,15 @@ function table(
   const means = columns.map(({ geomeanChange }) => (geomeanChange === null ? "" : `_${formatChange(geomeanChange)}_`));
   if (geomean && means.some(Boolean)) body.push(row("_Geometric mean_", detailed ? ["", "", ...means] : means));
   if (body.length === 0) return [];
-  if (lines.length > limit) body.push("", omittedLinks(columns, lines.slice(limit)));
+  if (lines.length > limit) body.push("", omittedLinks(`${lines.length - limit} more`, columns, lines.slice(limit)));
   return [row(heading, labels), `| --- |${" ---: |".repeat(labels.length)}`, ...body];
 }
 
 /**
- * Counts the lines a table leaves out and links to the reports that list them. A report covers one
- * column, so when none has every line, each report is linked with its share of them.
+ * Names the lines a table leaves out, such as "3 more", and links to the reports that list them. A
+ * report covers one column, so when none has every line, each is linked with its share of them.
  */
-function omittedLinks(columns: readonly Column[], lines: readonly Line[]): string {
+function omittedLinks(name: string, columns: readonly Column[], lines: readonly Line[]): string {
   const links: { count: number; label: string; url: string }[] = [];
   let left = lines;
   while (left.length > 0) {
@@ -326,11 +327,11 @@ function omittedLinks(columns: readonly Column[], lines: readonly Line[]): strin
     // The run page opens with only the changed benchmarks when there are any.
     const hidden = listed[index].some((line) => !isChanged(line.cells[index]));
     links.push({ count: most, label, url: hidden ? withQuery(url, "filter=all") : url });
-    left = left.filter((line) => !listed[index].includes(line));
+    left = left.filter((line) => !isListed(line, index));
   }
-  if (links.length === 1) return `${lines.length} more in the [full report](${links[0].url}).`;
+  if (links.length === 1) return `${name} in the [full report](${links[0].url}).`;
   const parts = links.map(({ count, label, url }) => `${count} in [${label}](${url})`);
-  return `${lines.length} more in the full reports: ${parts.join(", ")}.`;
+  return `${name} in the full reports: ${parts.join(", ")}.`;
 }
 
 /** Whether a column's report shows why the line is in its table: its change, if it has one. */

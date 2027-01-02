@@ -171,6 +171,22 @@ describe("renderPullComment", () => {
     );
   });
 
+  it("links to the unchanged rows that a compact comment leaves out", () => {
+    const long = Object.fromEntries(
+      Array.from({ length: 100 }, (_, index) => [`${index}-`.padEnd(1000, "x"), [2000, 1000] as [number, number]]),
+    );
+    const archReport = measured({
+      instructions: { ...long, parser: [1001, 1000] },
+      cycles: { ...long, linter: [1001, 1000] },
+    });
+    const { url } = archReport.run;
+    const comment = renderPullComment(123, [archReport]);
+    expect(comment).not.toContain("<details>");
+    expect(comment).toContain(
+      `2 unchanged benchmarks in the full reports: 1 in [Instructions](${url}&filter=all), 1 in [Estimated cycles](${url}&metric=cycles&filter=all).`,
+    );
+  });
+
   it("counts rows that didn't move instead of listing them", () => {
     const head = { parser: 1100, linter: 1000, minifier: 1000, printer: 1002 };
     const base = { parser: atBase(1000), linter: atBase(1000), minifier: atBase(1000), printer: atBase(1000) };
